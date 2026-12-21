@@ -24083,40 +24083,51 @@ header:has(+ #msg + .yard){padding:0 12px}
         return null;
       }
     }
-    function tone(freq, dur, type = "sine", vol = 0.08, endFreq = null, delay = 0) {
-      const c = ensure();
-      if (!c) return;
-      const t = c.currentTime + delay;
-      const osc = c.createOscillator();
-      const gain = c.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, t);
-      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
-      gain.gain.setValueAtTime(1e-4, t);
-      gain.gain.exponentialRampToValueAtTime(vol, t + 8e-3);
-      gain.gain.exponentialRampToValueAtTime(1e-4, t + dur);
-      osc.connect(gain).connect(c.destination);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
-    }
-    function noise(dur, vol = 0.07, cutoff = 500, delay = 0) {
+    function burst({
+      dur = 0.04,
+      vol = 0.08,
+      filterType = "bandpass",
+      freq = 1200,
+      q = 1.4,
+      delay = 0,
+      decay = 2.2
+    }) {
       const c = ensure();
       if (!c) return;
       const t = c.currentTime + delay;
       const len = Math.max(1, Math.floor(c.sampleRate * dur));
       const buf = c.createBuffer(1, len, c.sampleRate);
       const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, decay);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
       const src = c.createBufferSource();
       src.buffer = buf;
       const filt = c.createBiquadFilter();
-      filt.type = "lowpass";
-      filt.frequency.setValueAtTime(cutoff, t);
+      filt.type = filterType;
+      filt.frequency.setValueAtTime(freq, t);
+      filt.Q.setValueAtTime(q, t);
       const gain = c.createGain();
       gain.gain.setValueAtTime(vol, t);
       gain.gain.exponentialRampToValueAtTime(1e-4, t + dur);
       src.connect(filt).connect(gain).connect(c.destination);
       src.start(t);
+    }
+    function thump(startHz, endHz, dur, vol, delay = 0) {
+      const c = ensure();
+      if (!c) return;
+      const t = c.currentTime + delay;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(startHz, t);
+      osc.frequency.exponentialRampToValueAtTime(endHz, t + dur);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+      osc.connect(gain).connect(c.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.01);
     }
     return {
       get muted() {
@@ -24131,55 +24142,44 @@ header:has(+ #msg + .yard){padding:0 12px}
         return muted;
       },
       dropWeight() {
-        tone(118, 0.16, "triangle", 0.16, 42);
-        noise(0.14, 0.11, 340);
-        tone(340, 0.06, "sine", 0.035, 220, 0.01);
+        thump(92, 34, 0.13, 0.22);
+        burst({ dur: 0.11, vol: 0.14, filterType: "lowpass", freq: 380, q: 0.8, decay: 2.5 });
+        burst({ dur: 0.045, vol: 0.06, filterType: "bandpass", freq: 1150, q: 3.5, decay: 3.2 });
       },
       unloadWeight() {
-        tone(190, 0.09, "triangle", 0.07, 130);
-        noise(0.06, 0.04, 620);
+        thump(68, 32, 0.08, 0.11);
+        burst({ dur: 0.06, vol: 0.06, filterType: "lowpass", freq: 260, q: 0.9, decay: 2.4 });
       },
-      keyBeep(kind = "normal") {
-        if (kind === "save") {
-          tone(880, 0.07, "square", 0.045);
-          tone(1320, 0.11, "square", 0.045, null, 0.08);
-        } else if (kind === "error") {
-          tone(220, 0.14, "sawtooth", 0.05, 165);
-        } else if (kind === "pwr") {
-          tone(520, 0.08, "triangle", 0.06, 780);
-        } else {
-          tone(1040, 0.035, "square", 0.03);
-        }
+      keyBeep() {
+        burst({ dur: 0.016, vol: 0.045, filterType: "bandpass", freq: 2600, q: 2, decay: 3.5 });
       },
       probeTap() {
-        tone(1850, 0.022, "triangle", 0.045, 920);
+        burst({ dur: 0.014, vol: 0.055, filterType: "highpass", freq: 3400, q: 1.5, decay: 4 });
       },
       wrench() {
-        tone(640, 0.03, "square", 0.04, 420);
-        tone(780, 0.03, "square", 0.035, 520, 0.045);
+        burst({ dur: 0.015, vol: 0.07, filterType: "bandpass", freq: 3200, q: 4, decay: 3.8 });
+        burst({ dur: 0.014, vol: 0.055, filterType: "bandpass", freq: 3600, q: 4.5, decay: 4, delay: 0.045 });
       },
       cableSnap() {
-        noise(0.045, 0.06, 1400);
-        tone(420, 0.04, "triangle", 0.04, 280);
+        burst({ dur: 0.032, vol: 0.075, filterType: "bandpass", freq: 1400, q: 1.8, decay: 2.8 });
       },
       jack(up = true) {
-        tone(up ? 130 : 195, 0.24, "sawtooth", 0.045, up ? 210 : 105);
-        noise(0.22, 0.04, 420);
+        if (up) {
+          thump(78, 42, 0.06, 0.12);
+          burst({ dur: 0.085, vol: 0.055, filterType: "bandpass", freq: 920, q: 1.6, decay: 1.8, delay: 0.02 });
+          burst({ dur: 0.022, vol: 0.06, filterType: "bandpass", freq: 2100, q: 3, decay: 3.2, delay: 0.09 });
+        } else {
+          burst({ dur: 0.24, vol: 0.055, filterType: "bandpass", freq: 1650, q: 1.2, decay: 1.2 });
+          thump(74, 34, 0.1, 0.13, 0.22);
+        }
       },
+      // No arcade win jingles or game-over buzzers — keep it real shop silence!
       fixGood() {
-        tone(523.25, 0.09, "triangle", 0.07);
-        tone(659.25, 0.11, "triangle", 0.07, null, 0.08);
-        tone(783.99, 0.16, "triangle", 0.075, null, 0.16);
+        burst({ dur: 0.028, vol: 0.06, filterType: "bandpass", freq: 1900, q: 2.5, decay: 3 });
       },
       verified() {
-        tone(523.25, 0.1, "triangle", 0.08);
-        tone(659.25, 0.1, "triangle", 0.08, null, 0.09);
-        tone(783.99, 0.12, "triangle", 0.08, null, 0.18);
-        tone(1046.5, 0.28, "triangle", 0.09, null, 0.28);
       },
       badGuess() {
-        tone(210, 0.14, "sawtooth", 0.065, 150);
-        tone(150, 0.2, "sawtooth", 0.065, 110, 0.14);
       }
     };
   }
