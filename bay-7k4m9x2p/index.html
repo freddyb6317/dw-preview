@@ -524,7 +524,7 @@ header:has(+ #msg + .yard){padding:0 12px}
     key = "dw06.training";
     state.esc = (x) => String(x).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
     state.btn = (name, action, cls = "") => '<button class="' + cls + '" onclick="' + action + '">' + name + "</button>";
-    state.tabs = ["Training", "Assignments", "Supervisor", "3D yard", "Floor scale"];
+    state.tabs = ["Physical Bay", "3D Yard", "Classic Floor", "Bench", "Assignments"];
     state.db = { plans: [], results: [] };
     state.run = null;
     state.page = 0;
@@ -567,7 +567,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       label: "Mechanical binding",
       short: "Frame obstruction",
       fixAction: "bind",
-      fixSummary: "Cleared trapped obstruction",
+      fixSummary: "Pulled trapped obstruction clear",
       partCost: 0
     },
     open: {
@@ -593,23 +593,23 @@ header:has(+ #msg + .yard){padding:0 12px}
     },
     foot: {
       label: "Loose leveling foot",
-      short: "Unseated corner foot",
+      short: "Backed-out corner foot",
       fixAction: "foot",
-      fixSummary: "Reseated and locked leveling foot",
+      fixSummary: "Cranked leveling foot flush and locked jam nut",
       partCost: 0
     },
     exc: {
       label: "Loose J-box E+ excitation terminal",
-      short: "Loose E+ terminal",
+      short: "Loose E+ screw",
       fixAction: "exc",
-      fixSummary: "Re-terminated loose E+ screw in J-box",
+      fixSummary: "Tightened loose E+ terminal screw in J-box",
       partCost: 0
     },
     cal: {
       label: "Out-of-tolerance span calibration",
       short: "Span drift only (no bad parts)",
       fixAction: "cal",
-      fixSummary: "Recalibrated zero and span (no parts needed)",
+      fixSummary: "Recalibrated zero and span (zero parts wasted)",
       partCost: 0
     }
   };
@@ -622,6 +622,12 @@ header:has(+ #msg + .yard){padding:0 12px}
       kind,
       bad: isCalOnly ? -1 : bad,
       at: -1,
+      // Continuous 3D weight coordinates on deck (-1..1, -1..1) and contact load factor (0..1)
+      livePos: null,
+      loadFactor: 1,
+      // Physical hydraulic jack lift per corner (0..1) so jacking unloads dead weight live!
+      jackCorner: -1,
+      jackLift: 0,
       fixed: isCalOnly,
       needsRepair: !isCalOnly,
       retained: 0,
@@ -635,7 +641,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       driftPhase: opts.driftPhase ?? 0,
       debrisLabel: opts.debrisLabel ?? "wood offcut",
       site: opts.site ?? "PACKING / BAY 04",
-      baySign: opts.baySign ?? "PACK   /   04",
+      baySign: opts.baySign ?? "PACK / 04",
       complaint: opts.complaint ?? "\u201CWe move the same pallet across the scale and get a different weight.\u201D",
       code: opts.code ?? null,
       weekly: opts.weekly ?? null,
@@ -664,38 +670,49 @@ header:has(+ #msg + .yard){padding:0 12px}
     });
   }
   function mv(s) {
-    const [x, z] = points[s.at] || [0, 0];
+    let hasLoad = false;
+    let x = 0, z = 0;
+    if (s.livePos) {
+      hasLoad = true;
+      x = Math.max(-1.05, Math.min(1.05, s.livePos[0]));
+      z = Math.max(-1.05, Math.min(1.05, s.livePos[1]));
+    } else if (s.at >= 0) {
+      hasLoad = true;
+      [x, z] = points[s.at] || [0, 0];
+    }
+    const loadMult = s.livePos ? s.loadFactor ?? 1 : hasLoad ? 1 : 0;
     return points.slice(0, 4).map(([a, b], i) => {
-      const live = s.at < 0 ? 0 : 500 * (1 + 0.8 * x * a) * (1 + 0.8 * z * b) / 4;
+      const live = loadMult <= 0 ? 0 : 500 * loadMult * (1 + 0.8 * x * a) * (1 + 0.8 * z * b) / 4;
+      const dead = s.jackCorner === i && s.jackLift > 0 ? Math.max(0, 100 * (1 - s.jackLift * 0.96)) : 100;
       const faulty = !s.fixed && i === s.bad;
-      if (!faulty) return (100 + live) * 8e-3;
+      if (!faulty) return (dead + live) * 8e-3;
       if (s.kind === "cell") {
-        return (100 + live) * 8e-3 * (1 - s.severity);
+        return (dead + live) * 8e-3 * (1 - s.severity);
       }
       if (s.kind === "bind") {
         const diverted = live * s.severity + s.retained;
-        return (100 + live - diverted) * 8e-3;
+        return Math.max(0, (dead + live - diverted) * 8e-3);
       }
       if (s.kind === "open") {
         return 0;
       }
       if (s.kind === "moisture") {
         const wander = Math.sin(s.driftPhase) * s.driftAmp + Math.cos(s.driftPhase * 0.63 + 1.1) * s.driftAmp * 0.45;
-        return (100 + live * (1 - s.severity * 0.5)) * 8e-3 + s.moistureOffset + wander;
+        return (dead + live * (1 - s.severity * 0.5)) * 8e-3 + s.moistureOffset + wander;
       }
       if (s.kind === "overload") {
-        return (100 + live * (1 - s.severity * 0.65)) * 8e-3 + s.overloadMv;
+        return (dead + live * (1 - s.severity * 0.65)) * 8e-3 + s.overloadMv;
       }
       if (s.kind === "foot") {
         const rockDrop = live * (s.severity + 0.03) + s.retained;
-        const unloadDrop = s.at < 0 ? 18 : 0;
-        return Math.max(0.2, (100 - unloadDrop + live - rockDrop) * 8e-3);
+        const unloadDrop = loadMult <= 0 ? 18 : 0;
+        return Math.max(0.2, (dead - unloadDrop + live - rockDrop) * 8e-3);
       }
       if (s.kind === "exc") {
         const scale = s.excVolts / 10;
-        return (100 + live) * 8e-3 * scale;
+        return (dead + live) * 8e-3 * scale;
       }
-      return (100 + live) * 8e-3;
+      return (dead + live) * 8e-3;
     });
   }
   var sum = (s) => mv(s).reduce((a, b) => a + b, 0);
@@ -707,10 +724,53 @@ header:has(+ #msg + .yard){padding:0 12px}
     }
     return false;
   }
+  function setContinuousLoad(s, x, z, factor = 1) {
+    if (x === null || z === null || factor <= 0) {
+      const wasBad = s.livePos && s.bad >= 0 && Math.hypot(s.livePos[0] - points[s.bad][0], s.livePos[1] - points[s.bad][1]) < 0.55;
+      if (!s.fixed && (s.kind === "bind" || s.kind === "foot") && wasBad) {
+        s.retained = s.residual;
+      }
+      s.livePos = null;
+      s.loadFactor = 0;
+      s.at = -1;
+      checkDone(s);
+      return;
+    }
+    s.livePos = [x, z];
+    s.loadFactor = factor;
+    let nearest = -1, bestDist = 0.42;
+    for (let i = 0; i < points.length; i++) {
+      const d = Math.hypot(x - points[i][0], z - points[i][1]);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = i;
+      }
+    }
+    if (!s.fixed && (s.kind === "bind" || s.kind === "foot") && s.at === s.bad && nearest !== s.at) {
+      s.retained = s.residual;
+    }
+    s.at = nearest;
+  }
+  function logSettledPosition(s) {
+    if (s.at >= 0 && s.loadFactor >= 0.95) {
+      if ((!s.fixed || !s.spanned) && !s.spanned) s.pre[s.at] = weight(s);
+      if (s.fixed && s.spanned) s.post[s.at] = weight(s);
+    }
+    checkDone(s);
+  }
+  function setJackLift(s, corner, lift) {
+    s.jackCorner = lift > 0.01 ? corner : -1;
+    s.jackLift = Math.max(0, Math.min(1, lift));
+  }
+  function checkDone(s) {
+    s.done = s.fixed && s.spanned && s.at === -1 && !s.livePos && s.jackLift <= 0.01 && weight(s) === 0 && names.every((_, i) => s.post[i] === 500);
+  }
   function move(s, at) {
     if (!s.fixed && (s.kind === "bind" || s.kind === "foot") && s.at === s.bad && at !== s.at) {
       s.retained = s.residual;
     }
+    s.livePos = null;
+    s.loadFactor = at >= 0 ? 1 : 0;
     s.at = at;
     if ((!s.fixed || !s.spanned) && at >= 0 && !s.spanned) {
       s.pre[at] = weight(s);
@@ -718,11 +778,11 @@ header:has(+ #msg + .yard){padding:0 12px}
     if (s.fixed && s.spanned && at >= 0) {
       s.post[at] = weight(s);
     }
-    s.done = s.fixed && s.spanned && at === -1 && weight(s) === 0 && names.every((_, i) => s.post[i] === 500);
+    checkDone(s);
   }
   function repair(s, i, action) {
     if (s.fixed) return false;
-    if (action !== "exc" && s.at !== -1) return false;
+    if (action !== "exc" && (s.at !== -1 || s.livePos)) return false;
     if (s.bad !== i) return false;
     const ok = action === "cell" && CELL_SWAP_KINDS.has(s.kind) || action === "bind" && s.kind === "bind" || action === "foot" && s.kind === "foot" || action === "exc" && s.kind === "exc";
     if (!ok) return false;
@@ -733,7 +793,7 @@ header:has(+ #msg + .yard){padding:0 12px}
     return true;
   }
   function zero(s) {
-    if (s.at !== -1) return false;
+    if (s.at !== -1 || s.livePos || s.jackLift > 0.05) return false;
     s.zero = sum(s);
     s.zeroed = true;
     s.spanned = false;
@@ -741,62 +801,13 @@ header:has(+ #msg + .yard){padding:0 12px}
     return true;
   }
   function span(s) {
-    if (s.at !== 4 || !s.zeroed) return false;
+    if (s.at !== 4 || !s.zeroed || s.jackLift > 0.05) return false;
     const delta = sum(s) - s.zero;
     if (Math.abs(delta) < 0.01) return false;
     s.gain = 4 / delta;
     s.spanned = true;
     s.post = [];
     return true;
-  }
-
-  // src/floor/diagram.js
-  function diagram(host, choose) {
-    host.innerHTML = '<div class="dw-drawing"></div>';
-    const view = host.firstChild;
-    view.onclick = (e) => {
-      const i = e.target.closest("[data-position]");
-      if (i) choose(Number(i.dataset.position));
-    };
-    return {
-      dispose() {
-        view.remove();
-      },
-      paint(s, focus, stage, loose) {
-        if (focus < 0) {
-          view.innerHTML = '<div class="dw-deck">' + points.map(
-            ([a, b], i) => '<button style="left:' + (50 + a * 32) + "%;top:" + (50 + b * 32) + '%" data-position="' + i + '" class="' + (s.at === i ? "placed" : "") + '">' + names[i] + (s.at === i ? "<br>500 lb" : "") + "</button>"
-          ).join("") + "</div>";
-          return;
-        }
-        const isBad = !s.fixed && focus === s.bad;
-        const jam = isBad && s.kind === "bind";
-        const openWire = isBad && s.kind === "open";
-        const wet = isBad && s.kind === "moisture";
-        const shock = isBad && s.kind === "overload";
-        const looseFoot = isBad && s.kind === "foot";
-        const footOffset = looseFoot ? -16 : 0;
-        view.innerHTML = `<svg viewBox="0 0 480 280" role="img" aria-label="Side elevation of ${names[focus]}">
-      <rect x="10" y="244" width="460" height="6" fill="#88999e"/>
-      <g transform="translate(0 ${stage ? -34 : 0})">
-      <rect x="10" y="76" width="460" height="48" fill="#38647a" stroke="#9cbacc"/>
-      <path d="M20 92H457" stroke="#ffba34" stroke-width="9" stroke-dasharray="32 16"/>
-      ${stage === 2 ? "" : `<rect x="83" y="124" width="230" height="49" rx="6" fill="${shock ? "#d29688" : "#acbec1"}"/>
-      ${shock ? '<rect x="92" y="120" width="54" height="10" rx="2" fill="#e05245"/>' : ""}
-      <text x="110" y="155" font-family="monospace" font-size="19" fill="#132329">LC\u2013${focus + 1}</text>
-      <g transform="translate(0 ${footOffset})">
-        <path d="M132 173V228" stroke="#aebdc0" stroke-width="23"/>
-        <rect x="94" y="224" width="76" height="20" rx="5" fill="${looseFoot ? "#ff9422" : "#55636b"}"/>
-      </g>
-      ${[0, 1].map((i) => stage && loose.has("bolt" + i) ? "" : '<rect x="' + (217 + i * 49) + '" y="173" width="24" height="16" fill="#839ba6"/>').join("")}
-      ${stage && loose.has("cable") ? "" : `<path d="M313 150 Q366 190 424 124" fill="none" stroke="${openWire ? "#e05245" : wet ? "#45c4b0" : "#829293"}" stroke-width="10" ${openWire ? 'stroke-dasharray="18 10"' : ""}/>`}
-      ${wet ? '<circle cx="322" cy="150" r="13" fill="#45c4b088"/><ellipse cx="322" cy="242" rx="34" ry="5" fill="#45c4b055"/>' : ""}`}
-      </g>
-      ${jam ? '<rect x="42" y="124" width="40" height="120" fill="#bf8746"/>' : ""}
-      ${stage ? '<rect x="380" y="90" width="52" height="154" fill="#d58e1c"/>' : ""}
-      </svg>`;
-      }
-    };
   }
 
   // src/floor/indicator.js
@@ -873,6 +884,8 @@ header:has(+ #msg + .yard){padding:0 12px}
         if (!draft || s.at !== 4)
           return "Press CAL 0 with the deck empty, then center 500 lb.";
         draft.at = s.at;
+        draft.livePos = s.livePos;
+        draft.loadFactor = s.loadFactor;
         draft.retained = s.retained;
         draft.driftPhase = s.driftPhase;
         span(draft);
@@ -1291,6 +1304,8 @@ header:has(+ #msg + .yard){padding:0 12px}
 
   // node_modules/three/build/three.module.js
   var REVISION = "160";
+  var MOUSE = { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 };
+  var TOUCH = { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 };
   var CullFaceNone = 0;
   var CullFaceBack = 1;
   var CullFaceFront = 2;
@@ -1491,6 +1506,7 @@ header:has(+ #msg + .yard){padding:0 12px}
     }
   };
   var _lut = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "0a", "0b", "0c", "0d", "0e", "0f", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "1a", "1b", "1c", "1d", "1e", "1f", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "2a", "2b", "2c", "2d", "2e", "2f", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "3a", "3b", "3c", "3d", "3e", "3f", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "4a", "4b", "4c", "4d", "4e", "4f", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "5a", "5b", "5c", "5d", "5e", "5f", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "6a", "6b", "6c", "6d", "6e", "6f", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "7a", "7b", "7c", "7d", "7e", "7f", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "8a", "8b", "8c", "8d", "8e", "8f", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "9a", "9b", "9c", "9d", "9e", "9f", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "aa", "ab", "ac", "ad", "ae", "af", "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "ba", "bb", "bc", "bd", "be", "bf", "c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "ca", "cb", "cc", "cd", "ce", "cf", "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "da", "db", "dc", "dd", "de", "df", "e0", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "ea", "eb", "ec", "ed", "ee", "ef", "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "fa", "fb", "fc", "fd", "fe", "ff"];
+  var _seed = 1234567;
   var DEG2RAD = Math.PI / 180;
   var RAD2DEG = 180 / Math.PI;
   function generateUUID() {
@@ -1507,14 +1523,101 @@ header:has(+ #msg + .yard){padding:0 12px}
   function euclideanModulo(n, m) {
     return (n % m + m) % m;
   }
+  function mapLinear(x, a1, a2, b1, b2) {
+    return b1 + (x - a1) * (b2 - b1) / (a2 - a1);
+  }
+  function inverseLerp(x, y, value) {
+    if (x !== y) {
+      return (value - x) / (y - x);
+    } else {
+      return 0;
+    }
+  }
   function lerp(x, y, t) {
     return (1 - t) * x + t * y;
+  }
+  function damp(x, y, lambda, dt) {
+    return lerp(x, y, 1 - Math.exp(-lambda * dt));
+  }
+  function pingpong(x, length = 1) {
+    return length - Math.abs(euclideanModulo(x, length * 2) - length);
+  }
+  function smoothstep(x, min, max) {
+    if (x <= min) return 0;
+    if (x >= max) return 1;
+    x = (x - min) / (max - min);
+    return x * x * (3 - 2 * x);
+  }
+  function smootherstep(x, min, max) {
+    if (x <= min) return 0;
+    if (x >= max) return 1;
+    x = (x - min) / (max - min);
+    return x * x * x * (x * (x * 6 - 15) + 10);
+  }
+  function randInt(low, high) {
+    return low + Math.floor(Math.random() * (high - low + 1));
+  }
+  function randFloat(low, high) {
+    return low + Math.random() * (high - low);
+  }
+  function randFloatSpread(range) {
+    return range * (0.5 - Math.random());
+  }
+  function seededRandom(s) {
+    if (s !== void 0) _seed = s;
+    let t = _seed += 1831565813;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  }
+  function degToRad(degrees) {
+    return degrees * DEG2RAD;
+  }
+  function radToDeg(radians) {
+    return radians * RAD2DEG;
   }
   function isPowerOfTwo(value) {
     return (value & value - 1) === 0 && value !== 0;
   }
+  function ceilPowerOfTwo(value) {
+    return Math.pow(2, Math.ceil(Math.log(value) / Math.LN2));
+  }
   function floorPowerOfTwo(value) {
     return Math.pow(2, Math.floor(Math.log(value) / Math.LN2));
+  }
+  function setQuaternionFromProperEuler(q, a, b, c, order) {
+    const cos = Math.cos;
+    const sin = Math.sin;
+    const c2 = cos(b / 2);
+    const s2 = sin(b / 2);
+    const c13 = cos((a + c) / 2);
+    const s13 = sin((a + c) / 2);
+    const c1_3 = cos((a - c) / 2);
+    const s1_3 = sin((a - c) / 2);
+    const c3_1 = cos((c - a) / 2);
+    const s3_1 = sin((c - a) / 2);
+    switch (order) {
+      case "XYX":
+        q.set(c2 * s13, s2 * c1_3, s2 * s1_3, c2 * c13);
+        break;
+      case "YZY":
+        q.set(s2 * s1_3, c2 * s13, s2 * c1_3, c2 * c13);
+        break;
+      case "ZXZ":
+        q.set(s2 * c1_3, s2 * s1_3, c2 * s13, c2 * c13);
+        break;
+      case "XZX":
+        q.set(c2 * s13, s2 * s3_1, s2 * c3_1, c2 * c13);
+        break;
+      case "YXY":
+        q.set(s2 * c3_1, c2 * s13, s2 * s3_1, c2 * c13);
+        break;
+      case "ZYZ":
+        q.set(s2 * s3_1, s2 * c3_1, c2 * s13, c2 * c13);
+        break;
+      default:
+        console.warn("THREE.MathUtils: .setQuaternionFromProperEuler() encountered an unknown order: " + order);
+    }
   }
   function denormalize(value, array) {
     switch (array.constructor) {
@@ -1556,6 +1659,32 @@ header:has(+ #msg + .yard){padding:0 12px}
         throw new Error("Invalid component type.");
     }
   }
+  var MathUtils = {
+    DEG2RAD,
+    RAD2DEG,
+    generateUUID,
+    clamp,
+    euclideanModulo,
+    mapLinear,
+    inverseLerp,
+    lerp,
+    damp,
+    pingpong,
+    smoothstep,
+    smootherstep,
+    randInt,
+    randFloat,
+    randFloatSpread,
+    seededRandom,
+    degToRad,
+    radToDeg,
+    isPowerOfTwo,
+    ceilPowerOfTwo,
+    floorPowerOfTwo,
+    setQuaternionFromProperEuler,
+    normalize,
+    denormalize
+  };
   var Vector2 = class _Vector2 {
     constructor(x = 0, y = 0) {
       _Vector2.prototype.isVector2 = true;
@@ -18968,6 +19097,25 @@ header:has(+ #msg + .yard){padding:0 12px}
   var WebGL1Renderer = class extends WebGLRenderer {
   };
   WebGL1Renderer.prototype.isWebGL1Renderer = true;
+  var FogExp2 = class _FogExp2 {
+    constructor(color, density = 25e-5) {
+      this.isFogExp2 = true;
+      this.name = "";
+      this.color = new Color(color);
+      this.density = density;
+    }
+    clone() {
+      return new _FogExp2(this.color, this.density);
+    }
+    toJSON() {
+      return {
+        type: "FogExp2",
+        name: this.name,
+        color: this.color.getHex(),
+        density: this.density
+      };
+    }
+  };
   var Fog = class _Fog {
     constructor(color, near = 1, far = 1e3) {
       this.isFog = true;
@@ -20936,6 +21084,66 @@ header:has(+ #msg + .yard){padding:0 12px}
       return object;
     }
   };
+  var SpotLightShadow = class extends LightShadow {
+    constructor() {
+      super(new PerspectiveCamera(50, 1, 0.5, 500));
+      this.isSpotLightShadow = true;
+      this.focus = 1;
+    }
+    updateMatrices(light) {
+      const camera = this.camera;
+      const fov2 = RAD2DEG * 2 * light.angle * this.focus;
+      const aspect2 = this.mapSize.width / this.mapSize.height;
+      const far = light.distance || camera.far;
+      if (fov2 !== camera.fov || aspect2 !== camera.aspect || far !== camera.far) {
+        camera.fov = fov2;
+        camera.aspect = aspect2;
+        camera.far = far;
+        camera.updateProjectionMatrix();
+      }
+      super.updateMatrices(light);
+    }
+    copy(source) {
+      super.copy(source);
+      this.focus = source.focus;
+      return this;
+    }
+  };
+  var SpotLight = class extends Light {
+    constructor(color, intensity, distance = 0, angle = Math.PI / 3, penumbra = 0, decay = 2) {
+      super(color, intensity);
+      this.isSpotLight = true;
+      this.type = "SpotLight";
+      this.position.copy(Object3D.DEFAULT_UP);
+      this.updateMatrix();
+      this.target = new Object3D();
+      this.distance = distance;
+      this.angle = angle;
+      this.penumbra = penumbra;
+      this.decay = decay;
+      this.map = null;
+      this.shadow = new SpotLightShadow();
+    }
+    get power() {
+      return this.intensity * Math.PI;
+    }
+    set power(power) {
+      this.intensity = power / Math.PI;
+    }
+    dispose() {
+      this.shadow.dispose();
+    }
+    copy(source, recursive) {
+      super.copy(source, recursive);
+      this.distance = source.distance;
+      this.angle = source.angle;
+      this.penumbra = source.penumbra;
+      this.decay = source.decay;
+      this.target = source.target.clone();
+      this.shadow = source.shadow.clone();
+      return this;
+    }
+  };
   var _projScreenMatrix = /* @__PURE__ */ new Matrix4();
   var _lightPositionWorld = /* @__PURE__ */ new Vector3();
   var _lookTarget = /* @__PURE__ */ new Vector3();
@@ -21496,6 +21704,49 @@ header:has(+ #msg + .yard){padding:0 12px}
       }
     }
   }
+  var Spherical = class {
+    constructor(radius = 1, phi = 0, theta = 0) {
+      this.radius = radius;
+      this.phi = phi;
+      this.theta = theta;
+      return this;
+    }
+    set(radius, phi, theta) {
+      this.radius = radius;
+      this.phi = phi;
+      this.theta = theta;
+      return this;
+    }
+    copy(other) {
+      this.radius = other.radius;
+      this.phi = other.phi;
+      this.theta = other.theta;
+      return this;
+    }
+    // restrict phi to be between EPS and PI-EPS
+    makeSafe() {
+      const EPS = 1e-6;
+      this.phi = Math.max(EPS, Math.min(Math.PI - EPS, this.phi));
+      return this;
+    }
+    setFromVector3(v) {
+      return this.setFromCartesianCoords(v.x, v.y, v.z);
+    }
+    setFromCartesianCoords(x, y, z) {
+      this.radius = Math.sqrt(x * x + y * y + z * z);
+      if (this.radius === 0) {
+        this.theta = 0;
+        this.phi = 0;
+      } else {
+        this.theta = Math.atan2(x, z);
+        this.phi = Math.acos(clamp(y / this.radius, -1, 1));
+      }
+      return this;
+    }
+    clone() {
+      return new this.constructor().copy(this);
+    }
+  };
   if (typeof __THREE_DEVTOOLS__ !== "undefined") {
     __THREE_DEVTOOLS__.dispatchEvent(new CustomEvent("register", { detail: {
       revision: REVISION
@@ -21508,6 +21759,720 @@ header:has(+ #msg + .yard){padding:0 12px}
       window.__THREE__ = REVISION;
     }
   }
+
+  // node_modules/three/examples/jsm/controls/OrbitControls.js
+  var _changeEvent = { type: "change" };
+  var _startEvent = { type: "start" };
+  var _endEvent = { type: "end" };
+  var _ray = new Ray();
+  var _plane = new Plane();
+  var TILT_LIMIT = Math.cos(70 * MathUtils.DEG2RAD);
+  var OrbitControls = class extends EventDispatcher {
+    constructor(object, domElement) {
+      super();
+      this.object = object;
+      this.domElement = domElement;
+      this.domElement.style.touchAction = "none";
+      this.enabled = true;
+      this.target = new Vector3();
+      this.cursor = new Vector3();
+      this.minDistance = 0;
+      this.maxDistance = Infinity;
+      this.minZoom = 0;
+      this.maxZoom = Infinity;
+      this.minTargetRadius = 0;
+      this.maxTargetRadius = Infinity;
+      this.minPolarAngle = 0;
+      this.maxPolarAngle = Math.PI;
+      this.minAzimuthAngle = -Infinity;
+      this.maxAzimuthAngle = Infinity;
+      this.enableDamping = false;
+      this.dampingFactor = 0.05;
+      this.enableZoom = true;
+      this.zoomSpeed = 1;
+      this.enableRotate = true;
+      this.rotateSpeed = 1;
+      this.enablePan = true;
+      this.panSpeed = 1;
+      this.screenSpacePanning = true;
+      this.keyPanSpeed = 7;
+      this.zoomToCursor = false;
+      this.autoRotate = false;
+      this.autoRotateSpeed = 2;
+      this.keys = { LEFT: "ArrowLeft", UP: "ArrowUp", RIGHT: "ArrowRight", BOTTOM: "ArrowDown" };
+      this.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
+      this.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
+      this.target0 = this.target.clone();
+      this.position0 = this.object.position.clone();
+      this.zoom0 = this.object.zoom;
+      this._domElementKeyEvents = null;
+      this.getPolarAngle = function() {
+        return spherical.phi;
+      };
+      this.getAzimuthalAngle = function() {
+        return spherical.theta;
+      };
+      this.getDistance = function() {
+        return this.object.position.distanceTo(this.target);
+      };
+      this.listenToKeyEvents = function(domElement2) {
+        domElement2.addEventListener("keydown", onKeyDown);
+        this._domElementKeyEvents = domElement2;
+      };
+      this.stopListenToKeyEvents = function() {
+        this._domElementKeyEvents.removeEventListener("keydown", onKeyDown);
+        this._domElementKeyEvents = null;
+      };
+      this.saveState = function() {
+        scope.target0.copy(scope.target);
+        scope.position0.copy(scope.object.position);
+        scope.zoom0 = scope.object.zoom;
+      };
+      this.reset = function() {
+        scope.target.copy(scope.target0);
+        scope.object.position.copy(scope.position0);
+        scope.object.zoom = scope.zoom0;
+        scope.object.updateProjectionMatrix();
+        scope.dispatchEvent(_changeEvent);
+        scope.update();
+        state2 = STATE.NONE;
+      };
+      this.update = (function() {
+        const offset = new Vector3();
+        const quat = new Quaternion().setFromUnitVectors(object.up, new Vector3(0, 1, 0));
+        const quatInverse = quat.clone().invert();
+        const lastPosition = new Vector3();
+        const lastQuaternion = new Quaternion();
+        const lastTargetPosition = new Vector3();
+        const twoPI = 2 * Math.PI;
+        return function update(deltaTime = null) {
+          const position = scope.object.position;
+          offset.copy(position).sub(scope.target);
+          offset.applyQuaternion(quat);
+          spherical.setFromVector3(offset);
+          if (scope.autoRotate && state2 === STATE.NONE) {
+            rotateLeft(getAutoRotationAngle(deltaTime));
+          }
+          if (scope.enableDamping) {
+            spherical.theta += sphericalDelta.theta * scope.dampingFactor;
+            spherical.phi += sphericalDelta.phi * scope.dampingFactor;
+          } else {
+            spherical.theta += sphericalDelta.theta;
+            spherical.phi += sphericalDelta.phi;
+          }
+          let min = scope.minAzimuthAngle;
+          let max = scope.maxAzimuthAngle;
+          if (isFinite(min) && isFinite(max)) {
+            if (min < -Math.PI) min += twoPI;
+            else if (min > Math.PI) min -= twoPI;
+            if (max < -Math.PI) max += twoPI;
+            else if (max > Math.PI) max -= twoPI;
+            if (min <= max) {
+              spherical.theta = Math.max(min, Math.min(max, spherical.theta));
+            } else {
+              spherical.theta = spherical.theta > (min + max) / 2 ? Math.max(min, spherical.theta) : Math.min(max, spherical.theta);
+            }
+          }
+          spherical.phi = Math.max(scope.minPolarAngle, Math.min(scope.maxPolarAngle, spherical.phi));
+          spherical.makeSafe();
+          if (scope.enableDamping === true) {
+            scope.target.addScaledVector(panOffset, scope.dampingFactor);
+          } else {
+            scope.target.add(panOffset);
+          }
+          scope.target.sub(scope.cursor);
+          scope.target.clampLength(scope.minTargetRadius, scope.maxTargetRadius);
+          scope.target.add(scope.cursor);
+          if (scope.zoomToCursor && performCursorZoom || scope.object.isOrthographicCamera) {
+            spherical.radius = clampDistance(spherical.radius);
+          } else {
+            spherical.radius = clampDistance(spherical.radius * scale);
+          }
+          offset.setFromSpherical(spherical);
+          offset.applyQuaternion(quatInverse);
+          position.copy(scope.target).add(offset);
+          scope.object.lookAt(scope.target);
+          if (scope.enableDamping === true) {
+            sphericalDelta.theta *= 1 - scope.dampingFactor;
+            sphericalDelta.phi *= 1 - scope.dampingFactor;
+            panOffset.multiplyScalar(1 - scope.dampingFactor);
+          } else {
+            sphericalDelta.set(0, 0, 0);
+            panOffset.set(0, 0, 0);
+          }
+          let zoomChanged = false;
+          if (scope.zoomToCursor && performCursorZoom) {
+            let newRadius = null;
+            if (scope.object.isPerspectiveCamera) {
+              const prevRadius = offset.length();
+              newRadius = clampDistance(prevRadius * scale);
+              const radiusDelta = prevRadius - newRadius;
+              scope.object.position.addScaledVector(dollyDirection, radiusDelta);
+              scope.object.updateMatrixWorld();
+            } else if (scope.object.isOrthographicCamera) {
+              const mouseBefore = new Vector3(mouse.x, mouse.y, 0);
+              mouseBefore.unproject(scope.object);
+              scope.object.zoom = Math.max(scope.minZoom, Math.min(scope.maxZoom, scope.object.zoom / scale));
+              scope.object.updateProjectionMatrix();
+              zoomChanged = true;
+              const mouseAfter = new Vector3(mouse.x, mouse.y, 0);
+              mouseAfter.unproject(scope.object);
+              scope.object.position.sub(mouseAfter).add(mouseBefore);
+              scope.object.updateMatrixWorld();
+              newRadius = offset.length();
+            } else {
+              console.warn("WARNING: OrbitControls.js encountered an unknown camera type - zoom to cursor disabled.");
+              scope.zoomToCursor = false;
+            }
+            if (newRadius !== null) {
+              if (this.screenSpacePanning) {
+                scope.target.set(0, 0, -1).transformDirection(scope.object.matrix).multiplyScalar(newRadius).add(scope.object.position);
+              } else {
+                _ray.origin.copy(scope.object.position);
+                _ray.direction.set(0, 0, -1).transformDirection(scope.object.matrix);
+                if (Math.abs(scope.object.up.dot(_ray.direction)) < TILT_LIMIT) {
+                  object.lookAt(scope.target);
+                } else {
+                  _plane.setFromNormalAndCoplanarPoint(scope.object.up, scope.target);
+                  _ray.intersectPlane(_plane, scope.target);
+                }
+              }
+            }
+          } else if (scope.object.isOrthographicCamera) {
+            scope.object.zoom = Math.max(scope.minZoom, Math.min(scope.maxZoom, scope.object.zoom / scale));
+            scope.object.updateProjectionMatrix();
+            zoomChanged = true;
+          }
+          scale = 1;
+          performCursorZoom = false;
+          if (zoomChanged || lastPosition.distanceToSquared(scope.object.position) > EPS || 8 * (1 - lastQuaternion.dot(scope.object.quaternion)) > EPS || lastTargetPosition.distanceToSquared(scope.target) > 0) {
+            scope.dispatchEvent(_changeEvent);
+            lastPosition.copy(scope.object.position);
+            lastQuaternion.copy(scope.object.quaternion);
+            lastTargetPosition.copy(scope.target);
+            return true;
+          }
+          return false;
+        };
+      })();
+      this.dispose = function() {
+        scope.domElement.removeEventListener("contextmenu", onContextMenu);
+        scope.domElement.removeEventListener("pointerdown", onPointerDown);
+        scope.domElement.removeEventListener("pointercancel", onPointerUp);
+        scope.domElement.removeEventListener("wheel", onMouseWheel);
+        scope.domElement.removeEventListener("pointermove", onPointerMove);
+        scope.domElement.removeEventListener("pointerup", onPointerUp);
+        if (scope._domElementKeyEvents !== null) {
+          scope._domElementKeyEvents.removeEventListener("keydown", onKeyDown);
+          scope._domElementKeyEvents = null;
+        }
+      };
+      const scope = this;
+      const STATE = {
+        NONE: -1,
+        ROTATE: 0,
+        DOLLY: 1,
+        PAN: 2,
+        TOUCH_ROTATE: 3,
+        TOUCH_PAN: 4,
+        TOUCH_DOLLY_PAN: 5,
+        TOUCH_DOLLY_ROTATE: 6
+      };
+      let state2 = STATE.NONE;
+      const EPS = 1e-6;
+      const spherical = new Spherical();
+      const sphericalDelta = new Spherical();
+      let scale = 1;
+      const panOffset = new Vector3();
+      const rotateStart = new Vector2();
+      const rotateEnd = new Vector2();
+      const rotateDelta = new Vector2();
+      const panStart = new Vector2();
+      const panEnd = new Vector2();
+      const panDelta = new Vector2();
+      const dollyStart = new Vector2();
+      const dollyEnd = new Vector2();
+      const dollyDelta = new Vector2();
+      const dollyDirection = new Vector3();
+      const mouse = new Vector2();
+      let performCursorZoom = false;
+      const pointers = [];
+      const pointerPositions = {};
+      function getAutoRotationAngle(deltaTime) {
+        if (deltaTime !== null) {
+          return 2 * Math.PI / 60 * scope.autoRotateSpeed * deltaTime;
+        } else {
+          return 2 * Math.PI / 60 / 60 * scope.autoRotateSpeed;
+        }
+      }
+      function getZoomScale(delta) {
+        const normalized_delta = Math.abs(delta) / (100 * (window.devicePixelRatio | 0));
+        return Math.pow(0.95, scope.zoomSpeed * normalized_delta);
+      }
+      function rotateLeft(angle) {
+        sphericalDelta.theta -= angle;
+      }
+      function rotateUp(angle) {
+        sphericalDelta.phi -= angle;
+      }
+      const panLeft = (function() {
+        const v = new Vector3();
+        return function panLeft2(distance, objectMatrix) {
+          v.setFromMatrixColumn(objectMatrix, 0);
+          v.multiplyScalar(-distance);
+          panOffset.add(v);
+        };
+      })();
+      const panUp = (function() {
+        const v = new Vector3();
+        return function panUp2(distance, objectMatrix) {
+          if (scope.screenSpacePanning === true) {
+            v.setFromMatrixColumn(objectMatrix, 1);
+          } else {
+            v.setFromMatrixColumn(objectMatrix, 0);
+            v.crossVectors(scope.object.up, v);
+          }
+          v.multiplyScalar(distance);
+          panOffset.add(v);
+        };
+      })();
+      const pan = (function() {
+        const offset = new Vector3();
+        return function pan2(deltaX, deltaY) {
+          const element = scope.domElement;
+          if (scope.object.isPerspectiveCamera) {
+            const position = scope.object.position;
+            offset.copy(position).sub(scope.target);
+            let targetDistance = offset.length();
+            targetDistance *= Math.tan(scope.object.fov / 2 * Math.PI / 180);
+            panLeft(2 * deltaX * targetDistance / element.clientHeight, scope.object.matrix);
+            panUp(2 * deltaY * targetDistance / element.clientHeight, scope.object.matrix);
+          } else if (scope.object.isOrthographicCamera) {
+            panLeft(deltaX * (scope.object.right - scope.object.left) / scope.object.zoom / element.clientWidth, scope.object.matrix);
+            panUp(deltaY * (scope.object.top - scope.object.bottom) / scope.object.zoom / element.clientHeight, scope.object.matrix);
+          } else {
+            console.warn("WARNING: OrbitControls.js encountered an unknown camera type - pan disabled.");
+            scope.enablePan = false;
+          }
+        };
+      })();
+      function dollyOut(dollyScale) {
+        if (scope.object.isPerspectiveCamera || scope.object.isOrthographicCamera) {
+          scale /= dollyScale;
+        } else {
+          console.warn("WARNING: OrbitControls.js encountered an unknown camera type - dolly/zoom disabled.");
+          scope.enableZoom = false;
+        }
+      }
+      function dollyIn(dollyScale) {
+        if (scope.object.isPerspectiveCamera || scope.object.isOrthographicCamera) {
+          scale *= dollyScale;
+        } else {
+          console.warn("WARNING: OrbitControls.js encountered an unknown camera type - dolly/zoom disabled.");
+          scope.enableZoom = false;
+        }
+      }
+      function updateZoomParameters(x, y) {
+        if (!scope.zoomToCursor) {
+          return;
+        }
+        performCursorZoom = true;
+        const rect = scope.domElement.getBoundingClientRect();
+        const dx = x - rect.left;
+        const dy = y - rect.top;
+        const w = rect.width;
+        const h = rect.height;
+        mouse.x = dx / w * 2 - 1;
+        mouse.y = -(dy / h) * 2 + 1;
+        dollyDirection.set(mouse.x, mouse.y, 1).unproject(scope.object).sub(scope.object.position).normalize();
+      }
+      function clampDistance(dist) {
+        return Math.max(scope.minDistance, Math.min(scope.maxDistance, dist));
+      }
+      function handleMouseDownRotate(event) {
+        rotateStart.set(event.clientX, event.clientY);
+      }
+      function handleMouseDownDolly(event) {
+        updateZoomParameters(event.clientX, event.clientX);
+        dollyStart.set(event.clientX, event.clientY);
+      }
+      function handleMouseDownPan(event) {
+        panStart.set(event.clientX, event.clientY);
+      }
+      function handleMouseMoveRotate(event) {
+        rotateEnd.set(event.clientX, event.clientY);
+        rotateDelta.subVectors(rotateEnd, rotateStart).multiplyScalar(scope.rotateSpeed);
+        const element = scope.domElement;
+        rotateLeft(2 * Math.PI * rotateDelta.x / element.clientHeight);
+        rotateUp(2 * Math.PI * rotateDelta.y / element.clientHeight);
+        rotateStart.copy(rotateEnd);
+        scope.update();
+      }
+      function handleMouseMoveDolly(event) {
+        dollyEnd.set(event.clientX, event.clientY);
+        dollyDelta.subVectors(dollyEnd, dollyStart);
+        if (dollyDelta.y > 0) {
+          dollyOut(getZoomScale(dollyDelta.y));
+        } else if (dollyDelta.y < 0) {
+          dollyIn(getZoomScale(dollyDelta.y));
+        }
+        dollyStart.copy(dollyEnd);
+        scope.update();
+      }
+      function handleMouseMovePan(event) {
+        panEnd.set(event.clientX, event.clientY);
+        panDelta.subVectors(panEnd, panStart).multiplyScalar(scope.panSpeed);
+        pan(panDelta.x, panDelta.y);
+        panStart.copy(panEnd);
+        scope.update();
+      }
+      function handleMouseWheel(event) {
+        updateZoomParameters(event.clientX, event.clientY);
+        if (event.deltaY < 0) {
+          dollyIn(getZoomScale(event.deltaY));
+        } else if (event.deltaY > 0) {
+          dollyOut(getZoomScale(event.deltaY));
+        }
+        scope.update();
+      }
+      function handleKeyDown(event) {
+        let needsUpdate = false;
+        switch (event.code) {
+          case scope.keys.UP:
+            if (event.ctrlKey || event.metaKey || event.shiftKey) {
+              rotateUp(2 * Math.PI * scope.rotateSpeed / scope.domElement.clientHeight);
+            } else {
+              pan(0, scope.keyPanSpeed);
+            }
+            needsUpdate = true;
+            break;
+          case scope.keys.BOTTOM:
+            if (event.ctrlKey || event.metaKey || event.shiftKey) {
+              rotateUp(-2 * Math.PI * scope.rotateSpeed / scope.domElement.clientHeight);
+            } else {
+              pan(0, -scope.keyPanSpeed);
+            }
+            needsUpdate = true;
+            break;
+          case scope.keys.LEFT:
+            if (event.ctrlKey || event.metaKey || event.shiftKey) {
+              rotateLeft(2 * Math.PI * scope.rotateSpeed / scope.domElement.clientHeight);
+            } else {
+              pan(scope.keyPanSpeed, 0);
+            }
+            needsUpdate = true;
+            break;
+          case scope.keys.RIGHT:
+            if (event.ctrlKey || event.metaKey || event.shiftKey) {
+              rotateLeft(-2 * Math.PI * scope.rotateSpeed / scope.domElement.clientHeight);
+            } else {
+              pan(-scope.keyPanSpeed, 0);
+            }
+            needsUpdate = true;
+            break;
+        }
+        if (needsUpdate) {
+          event.preventDefault();
+          scope.update();
+        }
+      }
+      function handleTouchStartRotate(event) {
+        if (pointers.length === 1) {
+          rotateStart.set(event.pageX, event.pageY);
+        } else {
+          const position = getSecondPointerPosition(event);
+          const x = 0.5 * (event.pageX + position.x);
+          const y = 0.5 * (event.pageY + position.y);
+          rotateStart.set(x, y);
+        }
+      }
+      function handleTouchStartPan(event) {
+        if (pointers.length === 1) {
+          panStart.set(event.pageX, event.pageY);
+        } else {
+          const position = getSecondPointerPosition(event);
+          const x = 0.5 * (event.pageX + position.x);
+          const y = 0.5 * (event.pageY + position.y);
+          panStart.set(x, y);
+        }
+      }
+      function handleTouchStartDolly(event) {
+        const position = getSecondPointerPosition(event);
+        const dx = event.pageX - position.x;
+        const dy = event.pageY - position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        dollyStart.set(0, distance);
+      }
+      function handleTouchStartDollyPan(event) {
+        if (scope.enableZoom) handleTouchStartDolly(event);
+        if (scope.enablePan) handleTouchStartPan(event);
+      }
+      function handleTouchStartDollyRotate(event) {
+        if (scope.enableZoom) handleTouchStartDolly(event);
+        if (scope.enableRotate) handleTouchStartRotate(event);
+      }
+      function handleTouchMoveRotate(event) {
+        if (pointers.length == 1) {
+          rotateEnd.set(event.pageX, event.pageY);
+        } else {
+          const position = getSecondPointerPosition(event);
+          const x = 0.5 * (event.pageX + position.x);
+          const y = 0.5 * (event.pageY + position.y);
+          rotateEnd.set(x, y);
+        }
+        rotateDelta.subVectors(rotateEnd, rotateStart).multiplyScalar(scope.rotateSpeed);
+        const element = scope.domElement;
+        rotateLeft(2 * Math.PI * rotateDelta.x / element.clientHeight);
+        rotateUp(2 * Math.PI * rotateDelta.y / element.clientHeight);
+        rotateStart.copy(rotateEnd);
+      }
+      function handleTouchMovePan(event) {
+        if (pointers.length === 1) {
+          panEnd.set(event.pageX, event.pageY);
+        } else {
+          const position = getSecondPointerPosition(event);
+          const x = 0.5 * (event.pageX + position.x);
+          const y = 0.5 * (event.pageY + position.y);
+          panEnd.set(x, y);
+        }
+        panDelta.subVectors(panEnd, panStart).multiplyScalar(scope.panSpeed);
+        pan(panDelta.x, panDelta.y);
+        panStart.copy(panEnd);
+      }
+      function handleTouchMoveDolly(event) {
+        const position = getSecondPointerPosition(event);
+        const dx = event.pageX - position.x;
+        const dy = event.pageY - position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        dollyEnd.set(0, distance);
+        dollyDelta.set(0, Math.pow(dollyEnd.y / dollyStart.y, scope.zoomSpeed));
+        dollyOut(dollyDelta.y);
+        dollyStart.copy(dollyEnd);
+        const centerX = (event.pageX + position.x) * 0.5;
+        const centerY = (event.pageY + position.y) * 0.5;
+        updateZoomParameters(centerX, centerY);
+      }
+      function handleTouchMoveDollyPan(event) {
+        if (scope.enableZoom) handleTouchMoveDolly(event);
+        if (scope.enablePan) handleTouchMovePan(event);
+      }
+      function handleTouchMoveDollyRotate(event) {
+        if (scope.enableZoom) handleTouchMoveDolly(event);
+        if (scope.enableRotate) handleTouchMoveRotate(event);
+      }
+      function onPointerDown(event) {
+        if (scope.enabled === false) return;
+        if (pointers.length === 0) {
+          scope.domElement.setPointerCapture(event.pointerId);
+          scope.domElement.addEventListener("pointermove", onPointerMove);
+          scope.domElement.addEventListener("pointerup", onPointerUp);
+        }
+        addPointer(event);
+        if (event.pointerType === "touch") {
+          onTouchStart(event);
+        } else {
+          onMouseDown(event);
+        }
+      }
+      function onPointerMove(event) {
+        if (scope.enabled === false) return;
+        if (event.pointerType === "touch") {
+          onTouchMove(event);
+        } else {
+          onMouseMove(event);
+        }
+      }
+      function onPointerUp(event) {
+        removePointer(event);
+        if (pointers.length === 0) {
+          scope.domElement.releasePointerCapture(event.pointerId);
+          scope.domElement.removeEventListener("pointermove", onPointerMove);
+          scope.domElement.removeEventListener("pointerup", onPointerUp);
+        }
+        scope.dispatchEvent(_endEvent);
+        state2 = STATE.NONE;
+      }
+      function onMouseDown(event) {
+        let mouseAction;
+        switch (event.button) {
+          case 0:
+            mouseAction = scope.mouseButtons.LEFT;
+            break;
+          case 1:
+            mouseAction = scope.mouseButtons.MIDDLE;
+            break;
+          case 2:
+            mouseAction = scope.mouseButtons.RIGHT;
+            break;
+          default:
+            mouseAction = -1;
+        }
+        switch (mouseAction) {
+          case MOUSE.DOLLY:
+            if (scope.enableZoom === false) return;
+            handleMouseDownDolly(event);
+            state2 = STATE.DOLLY;
+            break;
+          case MOUSE.ROTATE:
+            if (event.ctrlKey || event.metaKey || event.shiftKey) {
+              if (scope.enablePan === false) return;
+              handleMouseDownPan(event);
+              state2 = STATE.PAN;
+            } else {
+              if (scope.enableRotate === false) return;
+              handleMouseDownRotate(event);
+              state2 = STATE.ROTATE;
+            }
+            break;
+          case MOUSE.PAN:
+            if (event.ctrlKey || event.metaKey || event.shiftKey) {
+              if (scope.enableRotate === false) return;
+              handleMouseDownRotate(event);
+              state2 = STATE.ROTATE;
+            } else {
+              if (scope.enablePan === false) return;
+              handleMouseDownPan(event);
+              state2 = STATE.PAN;
+            }
+            break;
+          default:
+            state2 = STATE.NONE;
+        }
+        if (state2 !== STATE.NONE) {
+          scope.dispatchEvent(_startEvent);
+        }
+      }
+      function onMouseMove(event) {
+        switch (state2) {
+          case STATE.ROTATE:
+            if (scope.enableRotate === false) return;
+            handleMouseMoveRotate(event);
+            break;
+          case STATE.DOLLY:
+            if (scope.enableZoom === false) return;
+            handleMouseMoveDolly(event);
+            break;
+          case STATE.PAN:
+            if (scope.enablePan === false) return;
+            handleMouseMovePan(event);
+            break;
+        }
+      }
+      function onMouseWheel(event) {
+        if (scope.enabled === false || scope.enableZoom === false || state2 !== STATE.NONE) return;
+        event.preventDefault();
+        scope.dispatchEvent(_startEvent);
+        handleMouseWheel(event);
+        scope.dispatchEvent(_endEvent);
+      }
+      function onKeyDown(event) {
+        if (scope.enabled === false || scope.enablePan === false) return;
+        handleKeyDown(event);
+      }
+      function onTouchStart(event) {
+        trackPointer(event);
+        switch (pointers.length) {
+          case 1:
+            switch (scope.touches.ONE) {
+              case TOUCH.ROTATE:
+                if (scope.enableRotate === false) return;
+                handleTouchStartRotate(event);
+                state2 = STATE.TOUCH_ROTATE;
+                break;
+              case TOUCH.PAN:
+                if (scope.enablePan === false) return;
+                handleTouchStartPan(event);
+                state2 = STATE.TOUCH_PAN;
+                break;
+              default:
+                state2 = STATE.NONE;
+            }
+            break;
+          case 2:
+            switch (scope.touches.TWO) {
+              case TOUCH.DOLLY_PAN:
+                if (scope.enableZoom === false && scope.enablePan === false) return;
+                handleTouchStartDollyPan(event);
+                state2 = STATE.TOUCH_DOLLY_PAN;
+                break;
+              case TOUCH.DOLLY_ROTATE:
+                if (scope.enableZoom === false && scope.enableRotate === false) return;
+                handleTouchStartDollyRotate(event);
+                state2 = STATE.TOUCH_DOLLY_ROTATE;
+                break;
+              default:
+                state2 = STATE.NONE;
+            }
+            break;
+          default:
+            state2 = STATE.NONE;
+        }
+        if (state2 !== STATE.NONE) {
+          scope.dispatchEvent(_startEvent);
+        }
+      }
+      function onTouchMove(event) {
+        trackPointer(event);
+        switch (state2) {
+          case STATE.TOUCH_ROTATE:
+            if (scope.enableRotate === false) return;
+            handleTouchMoveRotate(event);
+            scope.update();
+            break;
+          case STATE.TOUCH_PAN:
+            if (scope.enablePan === false) return;
+            handleTouchMovePan(event);
+            scope.update();
+            break;
+          case STATE.TOUCH_DOLLY_PAN:
+            if (scope.enableZoom === false && scope.enablePan === false) return;
+            handleTouchMoveDollyPan(event);
+            scope.update();
+            break;
+          case STATE.TOUCH_DOLLY_ROTATE:
+            if (scope.enableZoom === false && scope.enableRotate === false) return;
+            handleTouchMoveDollyRotate(event);
+            scope.update();
+            break;
+          default:
+            state2 = STATE.NONE;
+        }
+      }
+      function onContextMenu(event) {
+        if (scope.enabled === false) return;
+        event.preventDefault();
+      }
+      function addPointer(event) {
+        pointers.push(event.pointerId);
+      }
+      function removePointer(event) {
+        delete pointerPositions[event.pointerId];
+        for (let i = 0; i < pointers.length; i++) {
+          if (pointers[i] == event.pointerId) {
+            pointers.splice(i, 1);
+            return;
+          }
+        }
+      }
+      function trackPointer(event) {
+        let position = pointerPositions[event.pointerId];
+        if (position === void 0) {
+          position = new Vector2();
+          pointerPositions[event.pointerId] = position;
+        }
+        position.set(event.pageX, event.pageY);
+      }
+      function getSecondPointerPosition(event) {
+        const pointerId = event.pointerId === pointers[0] ? pointers[1] : pointers[0];
+        return pointerPositions[pointerId];
+      }
+      scope.domElement.addEventListener("contextmenu", onContextMenu);
+      scope.domElement.addEventListener("pointerdown", onPointerDown);
+      scope.domElement.addEventListener("pointercancel", onPointerUp);
+      scope.domElement.addEventListener("wheel", onMouseWheel, { passive: false });
+      this.update();
+    }
+  };
 
   // node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js
   var _tempNormal = new Vector3();
@@ -21596,6 +22561,2517 @@ header:has(+ #msg + .yard){padding:0 12px}
       }
     }
   };
+
+  // src/floor/pbr.js
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = a + 1831565813 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function makeCanvas(w, h, fn) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    fn(c.getContext("2d"), w, h);
+    return c;
+  }
+  function asTexture(canvas, { color = true, repeat = [1, 1] } = {}) {
+    const tex = new CanvasTexture(canvas);
+    tex.colorSpace = color ? SRGBColorSpace : NoColorSpace;
+    tex.wrapS = tex.wrapT = RepeatWrapping;
+    tex.repeat.set(repeat[0], repeat[1]);
+    tex.anisotropy = 4;
+    return tex;
+  }
+  function buildWarehouseEnv(renderer) {
+    const pmrem = new PMREMGenerator(renderer);
+    const envScene = new Scene();
+    envScene.background = new Color(724240);
+    const room = new Mesh(
+      new BoxGeometry(24, 10, 24),
+      new MeshBasicMaterial({ color: 2435634, side: BackSide })
+    );
+    envScene.add(room);
+    const stripMatWarm = new MeshBasicMaterial({ color: 16769205 });
+    const stripMatCool = new MeshBasicMaterial({ color: 14479103 });
+    for (let x = -7; x <= 7; x += 3.5) {
+      for (let z of [-3.5, 1.5]) {
+        const strip = new Mesh(
+          new PlaneGeometry(3, 0.9),
+          (x + z) % 2 === 0 ? stripMatWarm : stripMatCool
+        );
+        strip.position.set(x, 4.85, z);
+        strip.rotation.x = Math.PI / 2;
+        envScene.add(strip);
+      }
+    }
+    const dock = new Mesh(
+      new PlaneGeometry(5, 3.6),
+      new MeshBasicMaterial({ color: 7111574 })
+    );
+    dock.position.set(-11.8, 1.8, 2);
+    dock.rotation.y = Math.PI / 2;
+    envScene.add(dock);
+    const amberBay = new Mesh(
+      new PlaneGeometry(4, 2.2),
+      new MeshBasicMaterial({ color: 10045970 })
+    );
+    amberBay.position.set(11.8, 1.5, -3);
+    amberBay.rotation.y = -Math.PI / 2;
+    envScene.add(amberBay);
+    const rt = pmrem.fromScene(envScene, 0.04);
+    pmrem.dispose();
+    envScene.traverse((o) => {
+      o.geometry?.dispose();
+      o.material?.dispose();
+    });
+    return rt.texture;
+  }
+  function createConcreteMaterials() {
+    const r = rng(4041);
+    const colorC = makeCanvas(1024, 1024, (c, w, h) => {
+      c.fillStyle = "#484946";
+      c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 420; i++) {
+        const x = r() * w, y = r() * h, rad = 18 + r() * 95;
+        const g = c.createRadialGradient(x, y, 2, x, y, rad);
+        const shade = r() < 0.5 ? "rgba(22,23,21,0.14)" : "rgba(128,126,118,0.10)";
+        g.addColorStop(0, shade);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        c.fillStyle = g;
+        c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+      for (let i = 0; i < 28e3; i++) {
+        const v = Math.floor(42 + r() * 68);
+        c.fillStyle = `rgba(${v},${v},${v - 2},0.28)`;
+        c.fillRect(r() * w, r() * h, 1 + r() * 2.5, 1 + r() * 2.5);
+      }
+      for (let i = 0; i < 18; i++) {
+        const x = r() * w, y = r() * h, rad = 24 + r() * 64;
+        const g = c.createRadialGradient(x, y, 4, x, y, rad);
+        g.addColorStop(0, "rgba(18,16,13,0.48)");
+        g.addColorStop(0.6, "rgba(28,24,18,0.22)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(x, y, rad, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.strokeStyle = "rgba(15,15,15,0.22)";
+      for (let i = 0; i < 9; i++) {
+        c.lineWidth = 10 + r() * 12;
+        c.beginPath();
+        const sx = r() * w, sy = r() * h;
+        c.moveTo(sx, sy);
+        c.quadraticCurveTo(
+          sx + (r() - 0.5) * 320,
+          sy + (r() - 0.5) * 320,
+          sx + (r() - 0.5) * 520,
+          sy + (r() - 0.5) * 260
+        );
+        c.stroke();
+      }
+      c.strokeStyle = "rgba(18,19,18,0.75)";
+      c.lineWidth = 4;
+      c.strokeRect(2, 2, w - 4, h - 4);
+      c.beginPath();
+      c.moveTo(w / 2, 0);
+      c.lineTo(w / 2, h);
+      c.moveTo(0, h / 2);
+      c.lineTo(w, h / 2);
+      c.stroke();
+      c.strokeStyle = "rgba(20,20,18,0.45)";
+      c.lineWidth = 1.4;
+      for (let k = 0; k < 10; k++) {
+        let cx = r() * w, cy = r() * h;
+        c.beginPath();
+        c.moveTo(cx, cy);
+        for (let s = 0; s < 14; s++) {
+          cx += (r() - 0.5) * 36;
+          cy += (r() - 0.5) * 36;
+          c.lineTo(cx, cy);
+        }
+        c.stroke();
+      }
+    });
+    const roughC = makeCanvas(512, 512, (c, w, h) => {
+      const r2 = rng(4041);
+      c.fillStyle = "#dadada";
+      c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 6e3; i++) {
+        const v = 185 + Math.floor(r2() * 60);
+        c.fillStyle = `rgb(${v},${v},${v})`;
+        c.fillRect(r2() * w, r2() * h, 3, 3);
+      }
+      for (let i = 0; i < 20; i++) {
+        const x = r2() * w, y = r2() * h, rad = 18 + r2() * 48;
+        const g = c.createRadialGradient(x, y, 2, x, y, rad);
+        g.addColorStop(0, "rgba(75,75,75,0.85)");
+        g.addColorStop(1, "rgba(218,218,218,0)");
+        c.fillStyle = g;
+        c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+    });
+    const map = asTexture(colorC, { color: true, repeat: [5, 5] });
+    const roughnessMap = asTexture(roughC, { color: false, repeat: [5, 5] });
+    const bumpMap = asTexture(colorC, { color: false, repeat: [5, 5] });
+    return new MeshStandardMaterial({
+      map,
+      roughnessMap,
+      bumpMap,
+      bumpScale: 0.018,
+      roughness: 0.92,
+      metalness: 0.04
+    });
+  }
+  function createDiamondPlateMaterial() {
+    const r = rng(8812);
+    const size = 1024;
+    const colorC = makeCanvas(size, size, (c) => {
+      c.fillStyle = "#525a62";
+      c.fillRect(0, 0, size, size);
+      for (let i = 0; i < 350; i++) {
+        const x = r() * size, y = r() * size, rad = 20 + r() * 80;
+        const g = c.createRadialGradient(x, y, 2, x, y, rad);
+        g.addColorStop(
+          0,
+          r() < 0.65 ? "rgba(14,16,18,0.22)" : "rgba(110,118,124,0.14)"
+        );
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        c.fillStyle = g;
+        c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+      for (let i = 0; i < 65; i++) {
+        const x = r() * size, y = r() * size, rad = 8 + r() * 34;
+        const g = c.createRadialGradient(x, y, 1, x, y, rad);
+        g.addColorStop(0, "rgba(104,54,28,0.22)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        c.fillStyle = g;
+        c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+      for (let i = 0; i < 95; i++) {
+        c.strokeStyle = `rgba(178,186,194,${0.08 + r() * 0.24})`;
+        c.lineWidth = 0.8 + r() * 2.2;
+        const sx = r() * size, sy = r() * size, len = 30 + r() * 170, ang = (r() - 0.5) * 0.5;
+        c.beginPath();
+        c.moveTo(sx, sy);
+        c.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+        c.stroke();
+      }
+      const step = 32;
+      for (let j = 0; j < size / step; j++) {
+        for (let i = 0; i < size / step; i++) {
+          c.save();
+          c.translate(i * step + step / 2, j * step + step / 2);
+          c.rotate((i + j) % 2 ? Math.PI / 4 : -Math.PI / 4);
+          c.fillStyle = "rgba(10,12,14,0.55)";
+          c.beginPath();
+          c.ellipse(0, 1.5, 11, 3.3, 0, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = "rgba(128,136,144,0.36)";
+          c.beginPath();
+          c.ellipse(0, -0.5, 9.5, 2.3, 0, 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+        }
+      }
+      c.strokeStyle = "rgba(165,172,178,0.35)";
+      c.lineWidth = 10;
+      c.strokeRect(5, 5, size - 10, size - 10);
+    });
+    const bumpC = makeCanvas(size, size, (c) => {
+      c.fillStyle = "#484848";
+      c.fillRect(0, 0, size, size);
+      const step = 32;
+      for (let j = 0; j < size / step; j++) {
+        for (let i = 0; i < size / step; i++) {
+          c.save();
+          c.translate(i * step + step / 2, j * step + step / 2);
+          c.rotate((i + j) % 2 ? Math.PI / 4 : -Math.PI / 4);
+          c.fillStyle = "#e8e8e8";
+          c.beginPath();
+          c.ellipse(0, 0, 10.5, 3, 0, 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+        }
+      }
+    });
+    const roughC = makeCanvas(size, size, (c) => {
+      const r2 = rng(8812);
+      c.fillStyle = "#989898";
+      c.fillRect(0, 0, size, size);
+      const step = 32;
+      for (let j = 0; j < size / step; j++) {
+        for (let i = 0; i < size / step; i++) {
+          c.save();
+          c.translate(i * step + step / 2, j * step + step / 2);
+          c.rotate((i + j) % 2 ? Math.PI / 4 : -Math.PI / 4);
+          c.fillStyle = "#4c4c4c";
+          c.beginPath();
+          c.ellipse(0, 0, 9.5, 2.5, 0, 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+        }
+      }
+      for (let i = 0; i < 80; i++) {
+        c.strokeStyle = "rgba(55,55,55,0.6)";
+        c.lineWidth = 2 + r2() * 4;
+        const sx = r2() * size, sy = r2() * size;
+        c.beginPath();
+        c.moveTo(sx, sy);
+        c.lineTo(sx + (r2() - 0.5) * 180, sy + (r2() - 0.5) * 60);
+        c.stroke();
+      }
+    });
+    return new MeshStandardMaterial({
+      map: asTexture(colorC, { color: true }),
+      bumpMap: asTexture(bumpC, { color: false }),
+      bumpScale: 0.018,
+      roughnessMap: asTexture(roughC, { color: false }),
+      roughness: 0.48,
+      metalness: 0.56
+    });
+  }
+  function createCastIronMaterial() {
+    const r = rng(3091);
+    const c = makeCanvas(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = "#484644";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 12e3; i++) {
+        const v = 42 + Math.floor(r() * 54);
+        ctx.fillStyle = `rgba(${v + 4},${v + 2},${v},0.42)`;
+        ctx.fillRect(r() * w, r() * h, 2, 2);
+      }
+      for (let i = 0; i < 45; i++) {
+        const x = r() * w, y = r() * h, rad = 10 + r() * 35;
+        const g = ctx.createRadialGradient(x, y, 1, x, y, rad);
+        g.addColorStop(
+          0,
+          r() < 0.55 ? "rgba(128,64,30,0.32)" : "rgba(155,162,168,0.22)"
+        );
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+    });
+    return new MeshStandardMaterial({
+      map: asTexture(c, { color: true }),
+      bumpMap: asTexture(c, { color: false }),
+      bumpScale: 0.014,
+      roughness: 0.62,
+      metalness: 0.48
+    });
+  }
+  function createBrushedSteelMaterial(tint = "#9aa3aa", metalness = 0.88, roughness = 0.32) {
+    const r = rng(7122);
+    const c = makeCanvas(512, 256, (ctx, w, h) => {
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y++) {
+        const alpha = 0.03 + r() * 0.08;
+        ctx.fillStyle = r() < 0.5 ? `rgba(255,255,255,${alpha})` : `rgba(0,0,0,${alpha})`;
+        ctx.fillRect(0, y, w, 1);
+      }
+      for (let i = 0; i < 18; i++) {
+        const x = r() * w, y = r() * h, rad = 12 + r() * 32;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
+        g.addColorStop(0, "rgba(24,20,16,0.16)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+      }
+    });
+    return new MeshStandardMaterial({
+      map: asTexture(c, { color: true }),
+      bumpMap: asTexture(c, { color: false }),
+      bumpScale: 4e-3,
+      roughness,
+      metalness
+    });
+  }
+  function createWornFrameMaterial() {
+    const r = rng(5521);
+    const c = makeCanvas(512, 256, (ctx, w, h) => {
+      ctx.fillStyle = "#1d2226";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 60; i++) {
+        ctx.fillStyle = r() < 0.4 ? "rgba(128,62,28,0.34)" : "rgba(155,164,172,0.16)";
+        ctx.fillRect(r() * w, r() * h, 6 + r() * 28, 2 + r() * 6);
+      }
+    });
+    return new MeshStandardMaterial({
+      map: asTexture(c, { color: true }),
+      bumpMap: asTexture(c, { color: false }),
+      bumpScale: 8e-3,
+      roughness: 0.62,
+      metalness: 0.65
+    });
+  }
+  function createPalletWoodMaterial() {
+    const r = rng(1928);
+    const c = makeCanvas(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = "#7a5b3c";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 340; i++) {
+        ctx.strokeStyle = i % 3 === 0 ? "rgba(38,24,12,0.32)" : "rgba(176,144,104,0.22)";
+        ctx.lineWidth = 1 + r() * 2.5;
+        const y = i * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(170, y + (r() - 0.5) * 18, 340, y + (r() - 0.5) * 18, w, y);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 16; i++) {
+        const x = r() * w, y = r() * h;
+        ctx.fillStyle = "rgba(24,20,16,0.28)";
+        ctx.fillRect(x, y, 14 + r() * 44, 8 + r() * 22);
+      }
+    });
+    return new MeshStandardMaterial({
+      map: asTexture(c, { color: true }),
+      bumpMap: asTexture(c, { color: false }),
+      bumpScale: 0.015,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+  }
+  function createStencilTexture(text, sub = "", bg = "#16191c", fg = "#e6e2d5") {
+    const c = makeCanvas(512, 160, (ctx, w, h) => {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(6, 6, w - 12, h - 12);
+      for (const [rx, ry] of [
+        [18, 18],
+        [w - 18, 18],
+        [18, h - 18],
+        [w - 18, h - 18]
+      ]) {
+        ctx.fillStyle = "#5c646b";
+        ctx.beginPath();
+        ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = fg;
+      ctx.font = "900 70px 'DejaVu Sans Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(text, w / 2, sub ? 86 : 104, w - 44);
+      if (sub) {
+        ctx.fillStyle = "#ff9422";
+        ctx.font = "700 28px 'DejaVu Sans Mono', monospace";
+        ctx.fillText(sub, w / 2, 132, w - 44);
+      }
+    });
+    const tex = asTexture(c, { color: true });
+    tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+    return tex;
+  }
+
+  // src/floor/physical-scene.js
+  function createPhysicalBay(host, callbacks) {
+    const scene = new Scene();
+    scene.background = new Color(724240);
+    scene.fog = new FogExp2(724240, 0.068);
+    const camera = new PerspectiveCamera(42, 1, 0.02, 48);
+    const gl = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    gl.shadowMap.enabled = true;
+    gl.shadowMap.type = PCFSoftShadowMap;
+    gl.toneMapping = ACESFilmicToneMapping;
+    gl.toneMappingExposure = 1.12;
+    gl.outputColorSpace = SRGBColorSpace;
+    host.append(gl.domElement);
+    const envTex = buildWarehouseEnv(gl);
+    scene.environment = envTex;
+    const controls = new OrbitControls(camera, gl.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.075;
+    controls.maxPolarAngle = Math.PI / 2 - 0.015;
+    controls.minDistance = 0.42;
+    controls.maxDistance = 7.2;
+    controls.target.set(0, 0.16, 0);
+    camera.position.set(1.95, 2.35, 3.05);
+    controls.update();
+    const hemi = new HemisphereLight(9151160, 1709844, 0.42);
+    scene.add(hemi);
+    const highBay = new SpotLight(16771014, 54, 18, Math.PI / 2.8, 0.58, 1.35);
+    highBay.position.set(-0.5, 5.1, 0.9);
+    highBay.target.position.set(0, 0, 0);
+    highBay.castShadow = true;
+    highBay.shadow.mapSize.set(2048, 2048);
+    highBay.shadow.bias = -4e-4;
+    highBay.shadow.normalBias = 0.014;
+    scene.add(highBay, highBay.target);
+    const bayFill = new SpotLight(13821695, 22, 15, Math.PI / 2.6, 0.7, 1.5);
+    bayFill.position.set(2.4, 4.6, 2.2);
+    bayFill.target.position.set(0, 0.1, 0);
+    scene.add(bayFill, bayFill.target);
+    const dockRim = new DirectionalLight(8959192, 0.72);
+    dockRim.position.set(-5.5, 3.2, 3.5);
+    scene.add(dockRim);
+    const farSpill = new PointLight(16747563, 3.2, 9, 1.8);
+    farSpill.position.set(3.4, 2.2, -2.5);
+    scene.add(farSpill);
+    const workLight = new SpotLight(15595519, 0, 4.2, Math.PI / 4.2, 0.65, 1.6);
+    workLight.position.set(0, 0.3, 1.5);
+    workLight.target.position.set(0, 0.1, 0);
+    scene.add(workLight, workLight.target);
+    const concreteMat = createConcreteMaterials();
+    const treadMat = createDiamondPlateMaterial();
+    const frameMat = createWornFrameMaterial();
+    const castIronMat = createCastIronMaterial();
+    const steelMat = createBrushedSteelMaterial("#9ca5ad", 0.88, 0.3);
+    const darkSteelMat = createBrushedSteelMaterial("#444a50", 0.82, 0.44);
+    const chromeMat = new MeshStandardMaterial({
+      color: 14476264,
+      metalness: 0.96,
+      roughness: 0.12
+    });
+    const brassMat = new MeshStandardMaterial({
+      color: 11963192,
+      metalness: 0.86,
+      roughness: 0.34
+    });
+    const jackRedMat = new MeshStandardMaterial({
+      color: 9380635,
+      metalness: 0.45,
+      roughness: 0.52
+    });
+    const rubberMat = new MeshStandardMaterial({
+      color: 1382169,
+      metalness: 0.05,
+      roughness: 0.88
+    });
+    const woodMat = createPalletWoodMaterial();
+    const hazardMat = new MeshStandardMaterial({
+      color: 10908699,
+      roughness: 0.82,
+      metalness: 0.05
+    });
+    const cableMat = new MeshStandardMaterial({
+      color: 1448220,
+      roughness: 0.72,
+      metalness: 0.12
+    });
+    const addMesh = (geo, mat, x, y, z, parent = scene, cast = true) => {
+      const m = new Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.castShadow = cast;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    };
+    const tag = (obj, kind, extra = {}) => {
+      obj.userData.interact = { kind, ...extra };
+      return obj;
+    };
+    const floorMesh = addMesh(
+      new PlaneGeometry(22, 22),
+      concreteMat,
+      0,
+      0,
+      0,
+      scene,
+      false
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    for (const sgn of [-1, 1]) {
+      addMesh(new BoxGeometry(0.055, 2e-3, 2.75), hazardMat, sgn * 1.38, 1e-3, 0, scene, false);
+      addMesh(new BoxGeometry(2.76, 2e-3, 0.055), hazardMat, 0, 1e-3, sgn * 1.38, scene, false);
+    }
+    const wallMat = new MeshStandardMaterial({
+      color: 2237994,
+      roughness: 0.88,
+      metalness: 0.25
+    });
+    addMesh(new BoxGeometry(16, 5.2, 0.2), wallMat, 0, 2.6, -3.15, scene, false);
+    addMesh(
+      new BoxGeometry(16, 0.75, 0.28),
+      new MeshStandardMaterial({ color: 3092784, roughness: 0.94 }),
+      0,
+      0.375,
+      -3.1,
+      scene,
+      false
+    );
+    for (let i = -14; i <= 14; i++) {
+      addMesh(new BoxGeometry(0.04, 4.4, 0.04), darkSteelMat, i * 0.42, 2.9, -3.03, scene, false);
+    }
+    for (const bx of [-3.4, 3.4]) {
+      addMesh(new BoxGeometry(0.24, 5.2, 0.04), darkSteelMat, bx, 2.6, -2.82);
+      addMesh(new BoxGeometry(0.24, 5.2, 0.04), darkSteelMat, bx, 2.6, -3.02);
+      addMesh(new BoxGeometry(0.05, 5.2, 0.2), darkSteelMat, bx, 2.6, -2.92);
+    }
+    addMesh(new BoxGeometry(9, 0.14, 0.14), darkSteelMat, 0, 4.9, 0.2, scene, false);
+    addMesh(new CylinderGeometry(0.18, 0.34, 0.24, 16), darkSteelMat, -0.6, 4.72, 0.8, scene, false);
+    addMesh(
+      new CircleGeometry(0.3, 16),
+      new MeshBasicMaterial({ color: 16773332 }),
+      -0.6,
+      4.59,
+      0.8,
+      scene,
+      false
+    ).rotation.x = Math.PI / 2;
+    let lastSign = "PACK / 04";
+    const wallSignMat = new MeshStandardMaterial({
+      map: createStencilTexture(lastSign, "DEADWEIGHT FLOOR BAY"),
+      roughness: 0.6,
+      metalness: 0.3
+    });
+    const wallSign = addMesh(new PlaneGeometry(1.55, 0.48), wallSignMat, 0, 2.05, -2.99, scene, false);
+    for (const px2 of [-2.45, 2.55]) {
+      addMesh(new CylinderGeometry(0.07, 0.075, 0.84, 18), hazardMat, px2 * 0.72, 0.42, -1.92);
+      addMesh(new CylinderGeometry(0.11, 0.12, 0.03, 18), darkSteelMat, px2 * 0.72, 0.015, -1.92);
+      addMesh(new CylinderGeometry(0.073, 0.073, 0.055, 18), rubberMat, px2 * 0.72, 0.62, -1.92);
+      for (let s = 0; s < 5; s++) {
+        addMesh(new BoxGeometry(1.15, 0.03, 0.16), woodMat, px2, 0.11, -2.55 + s * 0.2);
+      }
+      for (let r = -1; r <= 1; r++) {
+        addMesh(new BoxGeometry(0.09, 0.09, 1), woodMat, px2 + r * 0.48, 0.045, -2.15);
+      }
+      const crateMat = new MeshStandardMaterial({ color: 7034946, roughness: 0.92 });
+      addMesh(new BoxGeometry(0.95, 0.68, 0.88), crateMat, px2, 0.47, -2.15);
+      addMesh(new BoxGeometry(0.97, 0.03, 0.9), rubberMat, px2, 0.48, -2.15);
+    }
+    const jboxGroup = new Group();
+    jboxGroup.position.set(1.22, 1.18, -2.94);
+    scene.add(jboxGroup);
+    addMesh(new RoundedBoxGeometry(0.46, 0.52, 0.18, 2, 0.014), steelMat, 0, 0, 0, jboxGroup);
+    const jboxDoor = new Group();
+    jboxDoor.position.set(-0.23, 0, 0.095);
+    jboxGroup.add(jboxDoor);
+    const doorSlab = tag(
+      addMesh(new RoundedBoxGeometry(0.44, 0.5, 0.02, 2, 8e-3), steelMat, 0.22, 0, 0, jboxDoor),
+      "jbox"
+    );
+    const jbLabel = tag(
+      addMesh(
+        new PlaneGeometry(0.32, 0.1),
+        new MeshBasicMaterial({ map: createStencilTexture("J-BOX", "4-CH SUMMING", "#14181b", "#ff9422") }),
+        0.22,
+        0.12,
+        0.014,
+        jboxDoor,
+        false
+      ),
+      "jbox"
+    );
+    tag(addMesh(new BoxGeometry(0.035, 0.08, 0.03), chromeMat, 0.43, 0.12, 0.015, jboxDoor), "jbox");
+    tag(addMesh(new BoxGeometry(0.035, 0.08, 0.03), chromeMat, 0.43, -0.12, 0.015, jboxDoor), "jbox");
+    addMesh(new CylinderGeometry(0.022, 0.022, 1.05, 12), darkSteelMat, 0, -0.76, -0.02, jboxGroup);
+    addMesh(new BoxGeometry(0.08, 0.02, 2.05), darkSteelMat, 1.22, 0.01, -1.9, scene, false);
+    const matGroup = new Group();
+    matGroup.position.set(-1.72, 0, 0.65);
+    scene.add(matGroup);
+    addMesh(new BoxGeometry(0.76, 0.014, 1.15), rubberMat, 0, 7e-3, 0, matGroup, false);
+    const matLbl = addMesh(
+      new PlaneGeometry(0.66, 0.14),
+      new MeshBasicMaterial({ map: createStencilTexture("STAGING MAT", "OFF-DECK", "#151719", "#9aa3aa") }),
+      0,
+      0.016,
+      0.45,
+      matGroup,
+      false
+    );
+    matLbl.rotation.x = -Math.PI / 2;
+    const spareCell = new Group();
+    spareCell.position.set(0, 0.055, -0.34);
+    matGroup.add(spareCell);
+    tag(addMesh(new RoundedBoxGeometry(0.36, 0.068, 0.11, 2, 8e-3), chromeMat, 0, 0, 0, spareCell), "spare");
+    tag(
+      addMesh(
+        new PlaneGeometry(0.24, 0.055),
+        new MeshBasicMaterial({ map: createStencilTexture("NEW 2.5K", "SPARE CELL", "#111619", "#7eb865") }),
+        0,
+        0.036,
+        0,
+        spareCell,
+        false
+      ),
+      "spare"
+    ).rotation.x = -Math.PI / 2;
+    const deckPivot = new Group();
+    scene.add(deckPivot);
+    addMesh(new RoundedBoxGeometry(2.02, 0.072, 2.02, 2, 8e-3), frameMat, 0, 0.215, 0, deckPivot);
+    const deckTop = addMesh(new BoxGeometry(1.98, 8e-3, 1.98), treadMat, 0, 0.255, 0, deckPivot);
+    for (const sgn of [-1, 1]) {
+      addMesh(new BoxGeometry(0.045, 0.065, 1.98), frameMat, sgn * 0.99, 0.165, 0, deckPivot);
+      addMesh(new BoxGeometry(1.98, 0.065, 0.045), frameMat, 0, 0.165, sgn * 0.99, deckPivot);
+    }
+    addMesh(
+      new PlaneGeometry(0.42, 0.075),
+      new MeshBasicMaterial({ map: createStencilTexture("DW-5000 LB", "", "#121518", "#ff9422") }),
+      0,
+      0.205,
+      1.015,
+      deckPivot,
+      false
+    );
+    for (const [i, [px2, pz2]] of points.entries()) {
+      const ring = addMesh(
+        new RingGeometry(0.16, 0.175, 36),
+        new MeshBasicMaterial({
+          color: i === 4 ? 14256683 : 10134700,
+          transparent: true,
+          opacity: 0.48,
+          side: DoubleSide
+        }),
+        px2 * 0.68,
+        0.261,
+        pz2 * 0.68,
+        deckPivot,
+        false
+      );
+      ring.rotation.x = -Math.PI / 2;
+      const lbl = addMesh(
+        new PlaneGeometry(0.2, 0.075),
+        new MeshBasicMaterial({
+          map: createStencilTexture(i === 4 ? "CTR" : "C" + (i + 1), "", "#171c20", "#d8dce0"),
+          transparent: true,
+          opacity: 0.85
+        }),
+        px2 * 0.68,
+        0.262,
+        pz2 * 0.68,
+        deckPivot,
+        false
+      );
+      lbl.rotation.x = -Math.PI / 2;
+    }
+    const cellAssemblies = [];
+    const debrisObjs = [];
+    for (const [i, [a, b]] of points.slice(0, 4).entries()) {
+      const root = new Group();
+      root.position.set(a * 0.72, 0, b * 0.8);
+      root.rotation.y = a < 0 ? 0 : Math.PI;
+      scene.add(root);
+      const body = new Group();
+      root.add(body);
+      const beamMesh = tag(
+        addMesh(new RoundedBoxGeometry(0.42, 0.074, 0.118, 2, 8e-3), steelMat, 0, 0.115, 0, body),
+        "cell",
+        { corner: i }
+      );
+      for (const zSgn of [-1, 1]) {
+        addMesh(new CylinderGeometry(0.028, 0.028, 6e-3, 18), darkSteelMat, -0.045, 0.115, zSgn * 0.06, body).rotation.x = Math.PI / 2;
+        const tagPlane = addMesh(
+          new PlaneGeometry(0.13, 0.038),
+          new MeshBasicMaterial({ map: createStencilTexture("LC-" + (i + 1), "", "#111417", "#ff9422") }),
+          0.095,
+          0.115,
+          zSgn * 0.061,
+          body,
+          false
+        );
+        if (zSgn < 0) tagPlane.rotation.y = Math.PI;
+      }
+      const bolts = [];
+      for (const [bIdx, bx] of [0.055, 0.155].entries()) {
+        const boltGrp = new Group();
+        boltGrp.position.set(bx, 0, 0);
+        body.add(boltGrp);
+        tag(addMesh(new CylinderGeometry(0.015, 0.015, 0.052, 12), darkSteelMat, 0, 0.088, 0, boltGrp), "bolt", { corner: i, bolt: bIdx });
+        tag(addMesh(new CylinderGeometry(0.028, 0.028, 8e-3, 16), steelMat, 0, 0.074, 0, boltGrp), "bolt", { corner: i, bolt: bIdx });
+        tag(addMesh(new CylinderGeometry(0.024, 0.024, 0.022, 6), chromeMat, 0, 0.059, 0, boltGrp), "bolt", { corner: i, bolt: bIdx });
+        bolts.push({ group: boltGrp, progress: 0 });
+      }
+      const footGrp = new Group();
+      body.add(footGrp);
+      tag(addMesh(new CylinderGeometry(0.068, 0.072, 0.032, 20), rubberMat, -0.155, 0.016, 0, footGrp), "foot", { corner: i });
+      tag(addMesh(new CylinderGeometry(0.019, 0.019, 0.068, 12), chromeMat, -0.155, 0.052, 0, footGrp), "foot", { corner: i });
+      tag(addMesh(new CylinderGeometry(0.034, 0.034, 0.018, 6), brassMat, -0.155, 0.068, 0, footGrp), "foot", { corner: i });
+      addMesh(new CylinderGeometry(0.021, 0.021, 0.038, 6), brassMat, 0.226, 0.115, 0, body).rotation.z = Math.PI / 2;
+      const cablePlug = new Group();
+      body.add(cablePlug);
+      tag(
+        addMesh(new CylinderGeometry(0.017, 0.014, 0.048, 14), rubberMat, 0.264, 0.115, 0, cablePlug),
+        "cable",
+        { corner: i }
+      ).rotation.z = Math.PI / 2;
+      const dirZ = a < 0 ? -b : b;
+      const cordCurve = new CatmullRomCurve3([
+        new Vector3(0.285, 0.115, 0),
+        new Vector3(0.42, 0.095, dirZ * 0.12),
+        new Vector3(0.62, 0.08, dirZ * 0.42)
+      ]);
+      tag(addMesh(new TubeGeometry(cordCurve, 18, 9e-3, 8, false), cableMat, 0, 0, 0, cablePlug), "cable", { corner: i });
+      const snagGrp = new Group();
+      body.add(snagGrp);
+      const wireColors = [14235689, 3909724, 15262936, 13204268];
+      wireColors.forEach((col, wi) => {
+        const wMesh = addMesh(
+          new CylinderGeometry(4e-3, 4e-3, 0.055, 6),
+          new MeshStandardMaterial({ color: col, roughness: 0.5 }),
+          0.31,
+          0.112 + (wi - 1.5) * 7e-3,
+          (wi % 2 ? 1 : -1) * 0.012,
+          snagGrp
+        );
+        wMesh.rotation.z = Math.PI / 2 + (wi - 1.5) * 0.22;
+      });
+      snagGrp.visible = false;
+      const leakGrp = new Group();
+      body.add(leakGrp);
+      const verdigris = addMesh(
+        new CylinderGeometry(0.025, 0.026, 0.03, 14),
+        new MeshStandardMaterial({ color: 4171926, roughness: 0.45, metalness: 0.15 }),
+        0.24,
+        0.115,
+        0,
+        leakGrp
+      );
+      verdigris.rotation.z = Math.PI / 2;
+      const wetPuddle = addMesh(
+        new CircleGeometry(0.14, 24),
+        new MeshStandardMaterial({ color: 1452334, roughness: 0.06, metalness: 0.4, transparent: true, opacity: 0.78 }),
+        0.2,
+        3e-3,
+        0,
+        leakGrp,
+        false
+      );
+      wetPuddle.rotation.x = -Math.PI / 2;
+      leakGrp.visible = false;
+      const dentGrp = new Group();
+      body.add(dentGrp);
+      addMesh(
+        new BoxGeometry(0.11, 0.014, 0.128),
+        new MeshStandardMaterial({ color: 11877408, roughness: 0.55, metalness: 0.4 }),
+        -0.14,
+        0.154,
+        0,
+        dentGrp
+      );
+      dentGrp.visible = false;
+      const debris = tag(
+        addMesh(
+          new RoundedBoxGeometry(0.16, 0.148, 0.082, 2, 5e-3),
+          woodMat,
+          a * 0.66,
+          0.075,
+          b * 0.94,
+          scene
+        ),
+        "debris",
+        { corner: i }
+      );
+      debris.rotation.y = 0.22 * a;
+      debris.visible = false;
+      debrisObjs.push({
+        mesh: debris,
+        home: new Vector3(a * 0.66, 0.075, b * 0.94),
+        pull: 0
+      });
+      cellAssemblies.push({
+        corner: i,
+        root,
+        body,
+        beamMesh,
+        bolts,
+        footGrp,
+        cablePlug,
+        snagGrp,
+        leakGrp,
+        dentGrp,
+        cablePull: 0,
+        // 0 = plugged, 1 = unplugged
+        cellSlide: 0,
+        // 0 = seated, 1 = pulled out
+        footHeight: 0,
+        // >0 = backed out gap
+        removed: false,
+        replacedWithNew: false
+      });
+    }
+    const jackGrp = new Group();
+    jackGrp.visible = false;
+    scene.add(jackGrp);
+    tag(addMesh(new RoundedBoxGeometry(0.16, 0.025, 0.18, 2, 4e-3), darkSteelMat, 0, 0.0125, 0, jackGrp), "jack");
+    tag(addMesh(new CylinderGeometry(0.056, 0.06, 0.125, 20), jackRedMat, 0, 0.085, 0, jackGrp), "jack");
+    const jackRam = new Group();
+    jackGrp.add(jackRam);
+    tag(addMesh(new CylinderGeometry(0.024, 0.024, 0.12, 16), chromeMat, 0, 0.115, 0, jackRam), "jack");
+    tag(addMesh(new CylinderGeometry(0.042, 0.034, 0.018, 12), darkSteelMat, 0, 0.175, 0, jackRam), "jack");
+    const jackHandlePivot = new Group();
+    jackHandlePivot.position.set(0, 0.052, 0.065);
+    jackGrp.add(jackHandlePivot);
+    tag(
+      addMesh(new CylinderGeometry(0.01, 0.01, 0.42, 10), chromeMat, 0, 0, 0.21, jackHandlePivot),
+      "jack"
+    ).rotation.x = Math.PI / 2;
+    tag(
+      addMesh(new CylinderGeometry(0.015, 0.015, 0.12, 10), rubberMat, 0, 0, 0.37, jackHandlePivot),
+      "jack"
+    ).rotation.x = Math.PI / 2;
+    tag(addMesh(new CylinderGeometry(0.016, 0.016, 0.022, 8), brassMat, 0.065, 0.04, 0.05, jackGrp), "jack-release").rotation.z = Math.PI / 2;
+    const standGrp = new Group();
+    standGrp.visible = false;
+    scene.add(standGrp);
+    addMesh(new BoxGeometry(0.18, 0.022, 0.18), darkSteelMat, 0, 0.011, 0, standGrp);
+    addMesh(new CylinderGeometry(0.042, 0.072, 0.24, 4), hazardMat, 0, 0.13, 0, standGrp).rotation.y = Math.PI / 4;
+    addMesh(new BoxGeometry(0.11, 0.028, 0.08), darkSteelMat, 0, 0.26, 0, standGrp);
+    const ratchetGrp = new Group();
+    ratchetGrp.visible = false;
+    scene.add(ratchetGrp);
+    addMesh(new CylinderGeometry(0.026, 0.026, 0.042, 16), chromeMat, 0, 0, 0, ratchetGrp);
+    const ratchetArm = addMesh(new RoundedBoxGeometry(0.24, 0.016, 0.024, 2, 5e-3), chromeMat, 0.12, -0.016, 0, ratchetGrp);
+    addMesh(new RoundedBoxGeometry(0.095, 0.022, 0.03, 2, 8e-3), jackRedMat, 0.21, -0.016, 0, ratchetGrp);
+    const weightGrp = new Group();
+    scene.add(weightGrp);
+    tag(addMesh(new RoundedBoxGeometry(0.42, 0.22, 0.34, 3, 0.02), castIronMat, 0, 0.11, 0, weightGrp), "weight");
+    for (const hx of [-0.125, 0.125]) {
+      tag(addMesh(new RoundedBoxGeometry(0.045, 0.12, 0.068, 2, 8e-3), castIronMat, hx, 0.245, 0, weightGrp), "weight");
+    }
+    tag(addMesh(new CylinderGeometry(0.028, 0.028, 0.3, 16), steelMat, 0, 0.3, 0, weightGrp), "weight").rotation.z = Math.PI / 2;
+    for (const zSgn of [-1, 1]) {
+      const wp = tag(
+        addMesh(
+          new PlaneGeometry(0.28, 0.09),
+          new MeshBasicMaterial({ map: createStencilTexture("500 LB", "CLASS F CAST", "#242322", "#e5e1d6") }),
+          0,
+          0.115,
+          zSgn * 0.172,
+          weightGrp,
+          false
+        ),
+        "weight"
+      );
+      if (zSgn < 0) wp.rotation.y = Math.PI;
+    }
+    let simState = null;
+    let activeTool = "hand";
+    let crouched = false;
+    let focusCorner = 0;
+    const weightPos = new Vector3(-1.72, 0.014, 0.85);
+    let weightVelY = 0;
+    let draggingWeight = false;
+    let deckBounce = 0;
+    let deckBounceVel = 0;
+    let jackCorner = -1;
+    let jackLift = 0;
+    let jackTarget = 0;
+    let jackLowering = false;
+    let pumpAnim = 0;
+    let holdingAction = null;
+    let ratchetTickAcc = 0;
+    let camAnim = null;
+    const raycaster = new Raycaster();
+    const pointer = new Vector2();
+    const dragPlane = new Plane(new Vector3(0, 1, 0), -0.34);
+    function setPointer(e) {
+      const rect = gl.domElement.getBoundingClientRect();
+      pointer.x = (e.clientX - rect.left) / rect.width * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    }
+    function animateCameraTo(pos, target, dur = 480) {
+      camAnim = {
+        t0: performance.now(),
+        dur,
+        p0: camera.position.clone(),
+        p1: pos.clone(),
+        tStart: controls.target.clone(),
+        tEnd: target.clone()
+      };
+    }
+    function setCrouch(enable, corner = focusCorner) {
+      crouched = enable;
+      focusCorner = corner;
+      if (enable) {
+        const [a, b] = points[corner];
+        const p = new Vector3(a * 0.92, 0.145, b * 1.66);
+        const t = new Vector3(a * 0.72, 0.11, b * 0.8);
+        animateCameraTo(p, t, 460);
+      } else {
+        animateCameraTo(new Vector3(1.95, 2.35, 3.05), new Vector3(0, 0.16, 0), 460);
+      }
+      callbacks.onStateChange?.();
+    }
+    function placeJackAt(corner) {
+      if (!simState) return;
+      if (simState.at !== -1 || simState.livePos) {
+        callbacks.onHint?.("Move the 500 lb weight off the deck before jacking the frame.");
+        return;
+      }
+      jackCorner = corner;
+      jackLowering = false;
+      jackTarget = 0.04;
+      const [a, b] = points[corner];
+      jackGrp.position.set(a * 0.42, 0, b * 0.94);
+      jackGrp.rotation.y = b > 0 ? 0 : Math.PI;
+      jackGrp.visible = true;
+      standGrp.position.set(a * 0.92, 0, b * 0.44);
+      if (!crouched) setCrouch(true, corner);
+      callbacks.onHint?.("Pump the red hydraulic jack handle (click 4\xD7) to physically lift the steel corner.");
+      callbacks.onStateChange?.();
+    }
+    function pumpJack() {
+      if (jackCorner < 0 || !simState) return;
+      if (simState.at !== -1 || simState.livePos) {
+        callbacks.onHint?.("Unload the 500 lb weight first!");
+        return;
+      }
+      pumpAnim = 1;
+      jackLowering = false;
+      jackTarget = Math.min(1, jackTarget + 0.25);
+      callbacks.onSfx?.("jackUp");
+      if (jackTarget >= 0.98) {
+        callbacks.onHint?.("Corner jacked & safety stand locked! Use Ratchet on bolts/foot or Hands on debris/cable.");
+      } else {
+        callbacks.onHint?.(`Pumping hydraulic jack\u2026 ${Math.round(jackTarget * 100)}% lifted.`);
+      }
+      callbacks.onStateChange?.();
+    }
+    function releaseJack() {
+      if (jackCorner < 0) return;
+      const ca = cellAssemblies[jackCorner];
+      if (ca.removed) {
+        callbacks.onHint?.("Load cell is still out! Slide the replacement or original cell back in before lowering.");
+        return;
+      }
+      if (ca.bolts.some((b) => b.progress > 0.15)) {
+        callbacks.onHint?.("Torque both mounting bolts tight with the Ratchet before lowering the deck!");
+        return;
+      }
+      if (ca.cablePull > 0.2) {
+        callbacks.onHint?.("Reconnect the load cell cable before lowering the deck!");
+        return;
+      }
+      jackLowering = true;
+      jackTarget = 0;
+      callbacks.onSfx?.("jackDown");
+      if (ca.replacedWithNew) {
+        callbacks.onPhysicalRepair?.(jackCorner, "cell");
+        ca.replacedWithNew = false;
+      } else {
+        callbacks.onHint?.("Release valve opened \u2014 lowering steel platform onto load cell.");
+      }
+    }
+    function syncFaultVisuals(s) {
+      simState = s;
+      const sign = s.baySign || "PACK / 04";
+      if (sign !== lastSign) {
+        lastSign = sign;
+        wallSignMat.map?.dispose();
+        wallSignMat.map = createStencilTexture(sign, "DEADWEIGHT FLOOR BAY");
+        wallSignMat.needsUpdate = true;
+      }
+      cellAssemblies.forEach((ca, i) => {
+        const isBad = !s.fixed && s.bad === i;
+        ca.snagGrp.visible = isBad && s.kind === "open" && ca.cablePull < 0.5 && !ca.removed;
+        ca.leakGrp.visible = isBad && s.kind === "moisture" && !ca.removed;
+        ca.dentGrp.visible = isBad && s.kind === "overload" && !ca.removed;
+        if (isBad && s.kind === "foot") {
+          if (ca.footHeight === 0) ca.footHeight = 0.026;
+        } else if (!isBad) {
+          ca.footHeight = 0;
+        }
+        const deb = debrisObjs[i];
+        deb.mesh.visible = isBad && s.kind === "bind" && deb.pull < 0.99;
+        if (!deb.mesh.visible) {
+          deb.pull = 0;
+          deb.mesh.position.copy(deb.home);
+        }
+      });
+    }
+    function resetPhysicalState(s) {
+      jackCorner = -1;
+      jackLift = 0;
+      jackLowering = true;
+      jackTarget = 0;
+      jackGrp.visible = false;
+      standGrp.visible = false;
+      ratchetGrp.visible = false;
+      holdingAction = null;
+      draggingWeight = false;
+      weightPos.set(-1.72, 0.014, 0.85);
+      weightVelY = 0;
+      weightGrp.position.copy(weightPos);
+      cellAssemblies.forEach((ca) => {
+        ca.bolts.forEach((b) => b.progress = 0);
+        ca.cablePull = 0;
+        ca.cellSlide = 0;
+        ca.footHeight = 0;
+        ca.removed = false;
+        ca.replacedWithNew = false;
+        ca.body.visible = true;
+      });
+      debrisObjs.forEach((d) => {
+        d.pull = 0;
+        d.mesh.position.copy(d.home);
+      });
+      syncFaultVisuals(s);
+      setJackLift(s, -1, 0);
+    }
+    function dropWeightAt(idx) {
+      if (!simState) return;
+      if (jackLift > 0.05) {
+        callbacks.onHint?.("Lower the hydraulic jack before placing the 500 lb test weight.");
+        return;
+      }
+      if (idx < 0) {
+        weightPos.set(-1.72, 0.22, 0.85);
+        weightVelY = 0;
+        setContinuousLoad(simState, null, null, 0);
+        callbacks.onSfx?.("unload");
+      } else {
+        const [px2, pz2] = points[idx];
+        weightPos.set(px2 * 0.68, 0.34, pz2 * 0.68);
+        weightVelY = -1.2;
+        setContinuousLoad(simState, px2, pz2, 0.35);
+      }
+    }
+    gl.domElement.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !simState) return;
+      setPointer(e);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(scene.children, true);
+      const hit = hits.find((h) => {
+        for (let o = h.object; o; o = o.parent) if (!o.visible) return false;
+        return Boolean(h.object.userData.interact);
+      });
+      if (!hit) return;
+      const info = hit.object.userData.interact;
+      camAnim = null;
+      if (info.kind === "jbox") {
+        callbacks.onOpenJbox?.();
+        return;
+      }
+      if (info.kind === "weight") {
+        if (jackLift > 0.05) {
+          callbacks.onHint?.("Lower the hydraulic jack before moving the 500 lb weight.");
+          return;
+        }
+        draggingWeight = true;
+        controls.enabled = false;
+        weightPos.y = Math.max(weightPos.y, 0.34);
+        callbacks.onHint?.("Drag the 500 lb weight across the steel deck \u2014 watch the live 7-segment indicator shift!");
+        return;
+      }
+      if (info.kind === "jack") {
+        pumpJack();
+        return;
+      }
+      if (info.kind === "jack-release") {
+        releaseJack();
+        return;
+      }
+      if (info.kind === "debris") {
+        const i = info.corner;
+        if (jackCorner !== i || jackLift < 0.75) {
+          callbacks.onHint?.("Jack this corner up first so the frame unloads off the jammed obstruction!");
+          return;
+        }
+        controls.enabled = false;
+        holdingAction = { type: "debris", corner: i };
+        callbacks.onHint?.("Hold to physically pull the jammed obstruction out from under the frame\u2026");
+        return;
+      }
+      if (info.kind === "foot") {
+        const i = info.corner;
+        const ca = cellAssemblies[i];
+        if (ca.footHeight <= 1e-3) {
+          callbacks.onWrongAction?.("foot");
+          callbacks.onHint?.(`C${i + 1} leveling foot is already seated flush on the concrete.`);
+          return;
+        }
+        if (jackCorner !== i || jackLift < 0.75) {
+          callbacks.onHint?.("Jack up this corner first to relieve weight before cranking the leveling foot!");
+          return;
+        }
+        controls.enabled = false;
+        holdingAction = { type: "foot", corner: i };
+        callbacks.onHint?.("Cranking threaded leveling foot down onto concrete\u2026");
+        return;
+      }
+      if (info.kind === "cable") {
+        const i = info.corner;
+        const ca = cellAssemblies[i];
+        if (jackCorner !== i || jackLift < 0.75) {
+          callbacks.onHint?.("Jack up this corner before disconnecting the load cell cable.");
+          return;
+        }
+        if (ca.cablePull > 0.5 && ca.bolts.some((b) => b.progress > 0.15)) {
+          callbacks.onHint?.("Torque both mounting bolts tight before reconnecting the cable.");
+          return;
+        }
+        controls.enabled = false;
+        holdingAction = {
+          type: "cable",
+          corner: i,
+          dir: ca.cablePull < 0.5 ? 1 : -1
+        };
+        return;
+      }
+      if (info.kind === "bolt") {
+        const i = info.corner;
+        const ca = cellAssemblies[i];
+        if (jackCorner !== i || jackLift < 0.75) {
+          callbacks.onHint?.("Jack up this corner first before putting a socket on the mounting bolts!");
+          return;
+        }
+        if (ca.cablePull < 0.85 && !ca.replacedWithNew && ca.bolts[info.bolt].progress < 0.5) {
+          callbacks.onHint?.("Unplug the shielded cable at the brass gland before backing out the bolts.");
+          return;
+        }
+        controls.enabled = false;
+        holdingAction = {
+          type: "bolt",
+          corner: i,
+          bolt: info.bolt,
+          dir: ca.bolts[info.bolt].progress < 0.5 ? 1 : -1
+        };
+        return;
+      }
+      if (info.kind === "cell") {
+        const i = info.corner;
+        const ca = cellAssemblies[i];
+        if (jackCorner !== i || jackLift < 0.75) {
+          if (activeTool === "jack") {
+            placeJackAt(i);
+          } else {
+            callbacks.onHint?.(`C${i + 1} shear-beam cell. Switch to [2] Bottle Jack to lift this corner for service.`);
+          }
+          return;
+        }
+        if (ca.cablePull < 0.85 || ca.bolts.some((b) => b.progress < 0.85)) {
+          callbacks.onHint?.("Unplug the cable and spin both hex bolts out with the ratchet before pulling the cell.");
+          return;
+        }
+        controls.enabled = false;
+        holdingAction = { type: "cell-out", corner: i };
+        callbacks.onHint?.("Sliding shear-beam load cell out of its steel pocket\u2026");
+        return;
+      }
+      if (info.kind === "spare") {
+        if (jackCorner < 0 || !cellAssemblies[jackCorner].removed) {
+          callbacks.onHint?.("Fresh 2,500 lb spare cell on staging mat. Remove a faulty cell first to swap it in.");
+          return;
+        }
+        const ca = cellAssemblies[jackCorner];
+        ca.removed = false;
+        ca.replacedWithNew = true;
+        ca.body.visible = true;
+        ca.cellSlide = 0.85;
+        holdingAction = { type: "cell-in", corner: jackCorner };
+        callbacks.onSfx?.("drop");
+        callbacks.onHint?.("Sliding fresh 2,500 lb stainless replacement cell into pocket! Now torque Bolt A, Bolt B, and reconnect cable.");
+      }
+    });
+    gl.domElement.addEventListener("pointermove", (e) => {
+      setPointer(e);
+      raycaster.setFromCamera(pointer, camera);
+      if (crouched) {
+        const floorPlane = new Plane(new Vector3(0, 1, 0), -0.09);
+        const aimPt = new Vector3();
+        if (raycaster.ray.intersectPlane(floorPlane, aimPt)) {
+          workLight.target.position.lerp(aimPt, 0.35);
+        }
+      }
+      if (draggingWeight && simState) {
+        const pt = new Vector3();
+        if (raycaster.ray.intersectPlane(dragPlane, pt)) {
+          pt.x = Math.max(-2.1, Math.min(1.6, pt.x));
+          pt.z = Math.max(-1.45, Math.min(1.45, pt.z));
+          weightPos.x = pt.x;
+          weightPos.z = pt.z;
+          const onDeck = Math.abs(pt.x) <= 0.96 && Math.abs(pt.z) <= 0.96;
+          weightPos.y = onDeck ? 0.33 : 0.14;
+          if (onDeck) {
+            setContinuousLoad(simState, pt.x / 0.68, pt.z / 0.68, 0.85);
+          } else {
+            setContinuousLoad(simState, null, null, 0);
+          }
+          callbacks.onLiveWeight?.();
+        }
+      }
+    });
+    function endPointer() {
+      if (draggingWeight && simState) {
+        draggingWeight = false;
+        controls.enabled = true;
+        weightVelY = -0.2;
+      }
+      if (holdingAction) {
+        holdingAction = null;
+        controls.enabled = true;
+        ratchetGrp.visible = false;
+      }
+    }
+    window.addEventListener("pointerup", endPointer);
+    let rafId = 0;
+    let lastTime = performance.now();
+    function tick2(now) {
+      rafId = requestAnimationFrame(tick2);
+      const dt = Math.min(0.05, (now - lastTime) / 1e3);
+      lastTime = now;
+      if (camAnim) {
+        const p = Math.min(1, (now - camAnim.t0) / camAnim.dur);
+        const e = 1 - Math.pow(1 - p, 3);
+        camera.position.lerpVectors(camAnim.p0, camAnim.p1, e);
+        controls.target.lerpVectors(camAnim.tStart, camAnim.tEnd, e);
+        if (p >= 1) camAnim = null;
+      }
+      controls.update();
+      workLight.intensity = MathUtils.lerp(workLight.intensity, crouched ? 12 : 0, 0.14);
+      workLight.position.copy(camera.position).add(new Vector3(0.08, 0.04, 0));
+      if (!draggingWeight && simState) {
+        const onDeck = Math.abs(weightPos.x) <= 0.96 && Math.abs(weightPos.z) <= 0.96;
+        const surfaceY = onDeck ? 0.258 : 0.014;
+        if (weightPos.y > surfaceY + 1e-3 || Math.abs(weightVelY) > 0.01) {
+          weightVelY -= 14.5 * dt;
+          weightPos.y += weightVelY * dt;
+          if (weightPos.y <= surfaceY) {
+            const impact = Math.abs(weightVelY);
+            weightPos.y = surfaceY;
+            weightVelY = 0;
+            if (onDeck) {
+              let nx = weightPos.x / 0.68, nz = weightPos.z / 0.68;
+              for (const [px2, pz2] of points) {
+                if (Math.hypot(nx - px2, nz - pz2) < 0.28) {
+                  nx = px2;
+                  nz = pz2;
+                  weightPos.x = px2 * 0.68;
+                  weightPos.z = pz2 * 0.68;
+                  break;
+                }
+              }
+              deckBounceVel = -Math.min(0.014, impact * 6e-3);
+              setContinuousLoad(simState, nx, nz, 1);
+              logSettledPosition(simState);
+              callbacks.onSfx?.("drop");
+              callbacks.onWeightSettled?.();
+            } else {
+              setContinuousLoad(simState, null, null, 0);
+              callbacks.onSfx?.("unload");
+              callbacks.onWeightSettled?.();
+            }
+          }
+        }
+      }
+      weightGrp.position.copy(weightPos);
+      deckBounceVel += -deckBounce * 180 * dt;
+      deckBounceVel *= Math.pow(0.02, dt);
+      deckBounce += deckBounceVel * dt;
+      if (jackCorner >= 0 && simState) {
+        jackLift = MathUtils.lerp(jackLift, jackTarget, Math.min(1, dt * 8));
+        if (Math.abs(jackLift - jackTarget) < 2e-3) jackLift = jackTarget;
+        setJackLift(simState, jackCorner, jackLift);
+        jackRam.position.y = jackLift * 0.078;
+        standGrp.visible = jackLift >= 0.82;
+        if (pumpAnim > 0) {
+          pumpAnim = Math.max(0, pumpAnim - dt * 4.5);
+          jackHandlePivot.rotation.x = Math.sin(pumpAnim * Math.PI) * 0.52;
+        } else {
+          jackHandlePivot.rotation.x = 0;
+        }
+        const [a, b] = points[jackCorner];
+        deckPivot.position.y = jackLift * 0.085 + deckBounce;
+        deckPivot.rotation.z = -a * jackLift * 0.042;
+        deckPivot.rotation.x = b * jackLift * 0.042;
+        if (jackLowering && jackTarget === 0 && jackLift < 0.01) {
+          jackCorner = -1;
+          jackLowering = false;
+          jackGrp.visible = false;
+          standGrp.visible = false;
+          setJackLift(simState, -1, 0);
+          callbacks.onStateChange?.();
+        }
+      } else {
+        deckPivot.position.y = deckBounce;
+        deckPivot.rotation.set(0, 0, 0);
+      }
+      if (holdingAction && simState) {
+        const i = holdingAction.corner;
+        const ca = cellAssemblies[i];
+        if (holdingAction.type === "bolt") {
+          const bolt = ca.bolts[holdingAction.bolt];
+          bolt.progress = Math.max(0, Math.min(1, bolt.progress + holdingAction.dir * dt * 1.15));
+          const worldBolt = new Vector3();
+          bolt.group.getWorldPosition(worldBolt);
+          ratchetGrp.visible = true;
+          ratchetGrp.position.set(worldBolt.x, worldBolt.y + 0.048 - bolt.progress * 0.045, worldBolt.z);
+          ratchetGrp.rotation.y = Math.sin(now * 0.022) * 0.65;
+          ratchetTickAcc += dt;
+          if (ratchetTickAcc > 0.14) {
+            ratchetTickAcc = 0;
+            callbacks.onSfx?.("wrench");
+          }
+          if (holdingAction.dir > 0 && bolt.progress >= 1 || holdingAction.dir < 0 && bolt.progress <= 0) {
+            holdingAction = null;
+            controls.enabled = true;
+            ratchetGrp.visible = false;
+            callbacks.onHint?.(
+              bolt.progress >= 1 ? `Bolt ${bolt === ca.bolts[0] ? "A" : "B"} spun completely free.` : `Bolt ${bolt === ca.bolts[0] ? "A" : "B"} torqued tight!`
+            );
+            callbacks.onStateChange?.();
+          }
+        } else if (holdingAction.type === "foot") {
+          ca.footHeight = Math.max(0, ca.footHeight - dt * 0.032);
+          const worldFoot = new Vector3(-0.155, 0.068, 0);
+          ca.body.localToWorld(worldFoot);
+          ratchetGrp.visible = true;
+          ratchetGrp.position.copy(worldFoot);
+          ratchetGrp.rotation.y = Math.sin(now * 0.024) * 0.7;
+          ratchetTickAcc += dt;
+          if (ratchetTickAcc > 0.14) {
+            ratchetTickAcc = 0;
+            callbacks.onSfx?.("wrench");
+          }
+          if (ca.footHeight <= 5e-4) {
+            ca.footHeight = 0;
+            holdingAction = null;
+            controls.enabled = true;
+            ratchetGrp.visible = false;
+            callbacks.onPhysicalRepair?.(i, "foot");
+          }
+        } else if (holdingAction.type === "debris") {
+          const deb = debrisObjs[i];
+          deb.pull = Math.min(1, deb.pull + dt * 1.25);
+          const [a, b] = points[i];
+          deb.mesh.position.set(
+            deb.home.x + a * deb.pull * 0.42,
+            deb.home.y,
+            deb.home.z + b * deb.pull * 0.42
+          );
+          if (deb.pull >= 1) {
+            deb.mesh.visible = false;
+            holdingAction = null;
+            controls.enabled = true;
+            callbacks.onPhysicalRepair?.(i, "bind");
+          }
+        } else if (holdingAction.type === "cable") {
+          ca.cablePull = Math.max(0, Math.min(1, ca.cablePull + holdingAction.dir * dt * 2.1));
+          if (holdingAction.dir > 0 && ca.cablePull >= 1 || holdingAction.dir < 0 && ca.cablePull <= 0) {
+            callbacks.onSfx?.("cable");
+            holdingAction = null;
+            controls.enabled = true;
+            callbacks.onHint?.(
+              ca.cablePull >= 1 ? "Shielded load-cell cable unplugged! Now use Ratchet on Bolt A & Bolt B." : "Cable seated & locked into gland! Open brass release valve on jack to lower deck."
+            );
+            callbacks.onStateChange?.();
+          }
+        } else if (holdingAction.type === "cell-out") {
+          ca.cellSlide = Math.min(1, ca.cellSlide + dt * 1.35);
+          if (ca.cellSlide >= 1) {
+            ca.removed = true;
+            ca.body.visible = false;
+            holdingAction = null;
+            controls.enabled = true;
+            callbacks.onSfx?.("unload");
+            callbacks.onHint?.("Old load cell pulled out! Click the fresh spare cell on the left Staging Mat to slide it in.");
+            callbacks.onStateChange?.();
+          }
+        } else if (holdingAction.type === "cell-in") {
+          ca.cellSlide = Math.max(0, ca.cellSlide - dt * 1.6);
+          if (ca.cellSlide <= 0) {
+            holdingAction = null;
+            controls.enabled = true;
+            callbacks.onStateChange?.();
+          }
+        }
+      }
+      cellAssemblies.forEach((ca, i) => {
+        const liftY = jackCorner === i ? jackLift * 0.055 : 0;
+        ca.body.position.set(-ca.cellSlide * 0.42, liftY, 0);
+        ca.footGrp.position.y = ca.footHeight;
+        ca.cablePlug.position.x = ca.cablePull * 0.14;
+        ca.bolts.forEach((b) => {
+          b.group.position.y = -b.progress * 0.052;
+          b.group.rotation.y = b.progress * Math.PI * 6;
+          b.group.visible = b.progress < 0.99;
+        });
+      });
+      gl.render(scene, camera);
+    }
+    function resize() {
+      const w = host.clientWidth || window.innerWidth;
+      const h = host.clientHeight || window.innerHeight;
+      gl.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    const ro = new ResizeObserver(resize);
+    ro.observe(host);
+    resize();
+    rafId = requestAnimationFrame(tick2);
+    return {
+      syncFaultVisuals,
+      resetPhysicalState,
+      setCrouch,
+      setTool(t) {
+        activeTool = t;
+        if (t === "jack") placeJackAt(focusCorner);
+      },
+      placeJackAt,
+      pumpJack,
+      releaseJack,
+      dropWeightAt,
+      get crouched() {
+        return crouched;
+      },
+      get focusCorner() {
+        return focusCorner;
+      },
+      get jackCorner() {
+        return jackCorner;
+      },
+      get jackLift() {
+        return Math.max(jackLift, jackTarget);
+      },
+      getCellState(i) {
+        return cellAssemblies[i];
+      },
+      refitOriginal() {
+        if (jackCorner < 0) return;
+        const ca = cellAssemblies[jackCorner];
+        ca.removed = false;
+        ca.replacedWithNew = false;
+        ca.body.visible = true;
+        ca.cellSlide = 0;
+        ca.bolts.forEach((b) => b.progress = 0);
+        ca.cablePull = 0;
+        jackLowering = true;
+        jackTarget = 0;
+        callbacks.onSfx?.("jackDown");
+        callbacks.onHint?.("Original cell refitted and platform lowered.");
+      },
+      setJboxDoorOpen(open) {
+        jboxDoor.rotation.y = open ? -1.85 : 0;
+      },
+      dispose() {
+        cancelAnimationFrame(rafId);
+        window.removeEventListener("pointerup", endPointer);
+        ro.disconnect();
+        controls.dispose();
+        envTex.dispose();
+        scene.traverse((o) => {
+          o.geometry?.dispose();
+          if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
+          else o.material?.dispose();
+        });
+        gl.dispose();
+      }
+    };
+  }
+
+  // src/floor/sfx.js
+  var MUTE_KEY = "deadweight.sfx.muted.v1";
+  function createSfx() {
+    let ctx = null;
+    let muted = false;
+    try {
+      muted = localStorage.getItem(MUTE_KEY) === "1";
+    } catch {
+    }
+    function ensure() {
+      if (muted) return null;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        if (!ctx) ctx = new AC();
+        if (ctx.state === "suspended") ctx.resume().catch(() => {
+        });
+        return ctx;
+      } catch {
+        return null;
+      }
+    }
+    function tone(freq, dur, type = "sine", vol = 0.08, endFreq = null, delay = 0) {
+      const c = ensure();
+      if (!c) return;
+      const t = c.currentTime + delay;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+      gain.gain.setValueAtTime(1e-4, t);
+      gain.gain.exponentialRampToValueAtTime(vol, t + 8e-3);
+      gain.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+      osc.connect(gain).connect(c.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+    function noise(dur, vol = 0.07, cutoff = 500, delay = 0) {
+      const c = ensure();
+      if (!c) return;
+      const t = c.currentTime + delay;
+      const len = Math.max(1, Math.floor(c.sampleRate * dur));
+      const buf = c.createBuffer(1, len, c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const filt = c.createBiquadFilter();
+      filt.type = "lowpass";
+      filt.frequency.setValueAtTime(cutoff, t);
+      const gain = c.createGain();
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(1e-4, t + dur);
+      src.connect(filt).connect(gain).connect(c.destination);
+      src.start(t);
+    }
+    return {
+      get muted() {
+        return muted;
+      },
+      toggleMute() {
+        muted = !muted;
+        try {
+          localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
+        } catch {
+        }
+        return muted;
+      },
+      dropWeight() {
+        tone(118, 0.16, "triangle", 0.16, 42);
+        noise(0.14, 0.11, 340);
+        tone(340, 0.06, "sine", 0.035, 220, 0.01);
+      },
+      unloadWeight() {
+        tone(190, 0.09, "triangle", 0.07, 130);
+        noise(0.06, 0.04, 620);
+      },
+      keyBeep(kind = "normal") {
+        if (kind === "save") {
+          tone(880, 0.07, "square", 0.045);
+          tone(1320, 0.11, "square", 0.045, null, 0.08);
+        } else if (kind === "error") {
+          tone(220, 0.14, "sawtooth", 0.05, 165);
+        } else if (kind === "pwr") {
+          tone(520, 0.08, "triangle", 0.06, 780);
+        } else {
+          tone(1040, 0.035, "square", 0.03);
+        }
+      },
+      probeTap() {
+        tone(1850, 0.022, "triangle", 0.045, 920);
+      },
+      wrench() {
+        tone(640, 0.03, "square", 0.04, 420);
+        tone(780, 0.03, "square", 0.035, 520, 0.045);
+      },
+      cableSnap() {
+        noise(0.045, 0.06, 1400);
+        tone(420, 0.04, "triangle", 0.04, 280);
+      },
+      jack(up = true) {
+        tone(up ? 130 : 195, 0.24, "sawtooth", 0.045, up ? 210 : 105);
+        noise(0.22, 0.04, 420);
+      },
+      fixGood() {
+        tone(523.25, 0.09, "triangle", 0.07);
+        tone(659.25, 0.11, "triangle", 0.07, null, 0.08);
+        tone(783.99, 0.16, "triangle", 0.075, null, 0.16);
+      },
+      verified() {
+        tone(523.25, 0.1, "triangle", 0.08);
+        tone(659.25, 0.1, "triangle", 0.08, null, 0.09);
+        tone(783.99, 0.12, "triangle", 0.08, null, 0.18);
+        tone(1046.5, 0.28, "triangle", 0.09, null, 0.28);
+      },
+      badGuess() {
+        tone(210, 0.14, "sawtooth", 0.065, 150);
+        tone(150, 0.2, "sawtooth", 0.065, 110, 0.14);
+      }
+    };
+  }
+
+  // src/floor/physical.css
+  var physical_default = '/* Full-bleed gritty industrial field UI \u2014 zero SaaS neon-lime cards */\n.pb-root {\n  position: fixed;\n  inset: 0;\n  background: #0b0d10;\n  color: #d8dde2;\n  font: 13px/1.4 system-ui, -apple-system, sans-serif;\n  overflow: hidden;\n  user-select: none;\n}\n.pb-viewport {\n  position: absolute;\n  inset: 0;\n}\n.pb-viewport canvas {\n  display: block;\n  width: 100%;\n  height: 100%;\n  cursor: grab;\n}\n.pb-viewport canvas:active {\n  cursor: grabbing;\n}\n\n/* Stamped Steel Top-Left Work Order Strip */\n.pb-top-left {\n  position: absolute;\n  top: 12px;\n  left: 12px;\n  max-width: min(540px, calc(100vw - 320px));\n  background: rgba(14, 17, 20, 0.88);\n  border: 1px solid #30373f;\n  border-left: 3px solid #ff9422;\n  border-radius: 6px;\n  padding: 9px 12px;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n  z-index: 10;\n}\n.pb-brand-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.pb-stencil-brand {\n  font: 900 14px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.08em;\n  color: #f0f3f6;\n}\n.pb-tag {\n  font: 700 11px "DejaVu Sans Mono", monospace;\n  padding: 2px 6px;\n  border-radius: 3px;\n  background: #1a2026;\n  border: 1px solid #333c45;\n  color: #ffbe55;\n  letter-spacing: 0.04em;\n}\n.pb-code-tag {\n  color: #e6ebf0;\n  border-color: #4f5963;\n}\n.pb-clock-tag {\n  color: #ff9422;\n}\n.pb-complaint {\n  margin: 6px 0 8px;\n  font-size: 12.5px;\n  color: #c7ced5;\n}\n.pb-top-btns {\n  display: flex;\n  gap: 5px;\n  flex-wrap: wrap;\n}\n.pb-root button {\n  background: #1b2025;\n  color: #d8dde2;\n  border: 1px solid #3b444d;\n  border-radius: 4px;\n  padding: 5px 9px;\n  font: 700 11.5px "DejaVu Sans Mono", monospace;\n  cursor: pointer;\n  letter-spacing: 0.02em;\n  transition: border-color 0.12s, background 0.12s;\n}\n.pb-root button:hover {\n  border-color: #ff9422;\n  color: #fff;\n}\n.pb-root button.active,\n.pb-root button.pb-amber-btn {\n  background: #ff9422;\n  color: #111315;\n  border-color: #ff9422;\n}\n\n/* Top-Right Brushed Stainless NEMA 4X DW-510 Indicator (True 7-Segment LED Glass) */\n.pb-nema {\n  position: absolute;\n  top: 12px;\n  right: 12px;\n  width: 282px;\n  padding: 10px 11px 9px;\n  border-radius: 8px;\n  background: linear-gradient(145deg, #626a71 0%, #98a0a6 18%, #525960 52%, #7f878d 82%, #474d53 100%);\n  border: 1px solid #22272b;\n  box-shadow:\n    inset 0 1px 0 rgba(255, 255, 255, 0.45),\n    0 10px 28px rgba(0, 0, 0, 0.72);\n  z-index: 12;\n}\n.nema-screw {\n  position: absolute;\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: radial-gradient(circle at 35% 35%, #dfe5ea, #3c4248);\n  border: 1px solid #1d2125;\n}\n.nema-screw.tl { top: 4px; left: 4px; }\n.nema-screw.tr { top: 4px; right: 4px; }\n.nema-screw.bl { bottom: 4px; left: 4px; }\n.nema-screw.br { bottom: 4px; right: 4px; }\n\n.nema-top {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  padding: 0 4px 5px;\n  font: 900 10px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.1em;\n  color: #121518;\n}\n.nema-mini-btn {\n  padding: 2px 6px !important;\n  font-size: 9.5px !important;\n  background: #20252a !important;\n  color: #d8dde2 !important;\n}\n.nema-glass {\n  position: relative;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 8px 9px;\n  border-radius: 5px;\n  background: linear-gradient(170deg, #0c0a09 0%, #171210 60%, #0d0a09 100%);\n  border: 3px solid #14171a;\n  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.95);\n  overflow: hidden;\n}\n/* Subtle smoked acrylic glass glare */\n.nema-glass::after {\n  content: "";\n  position: absolute;\n  inset: 0;\n  background: linear-gradient(125deg, rgba(255, 255, 255, 0.08) 0%, transparent 42%);\n  pointer-events: none;\n}\n.nema-leds {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  font: 800 8px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.06em;\n}\n.nema-leds span {\n  color: #31251e;\n}\n.nema-leds .led-zero.lit { color: #8be278; text-shadow: 0 0 6px #8be27899; }\n.nema-leds .led-stable.lit { color: #8be278; text-shadow: 0 0 6px #8be27899; }\n.nema-leds .led-motion.lit { color: #ff9422; text-shadow: 0 0 8px #ff9422cc; }\n.nema-leds .led-cal.lit { color: #ff5b4a; text-shadow: 0 0 7px #ff5b4acc; }\n\n.nema-digits {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 2px;\n  flex: 1;\n}\n.seg-char {\n  width: 24px;\n  height: 38px;\n}\n.seg-off {\n  fill: #271a12;\n  opacity: 0.55;\n}\n.seg-on {\n  fill: #ff8c1a;\n  filter: drop-shadow(0 0 4px rgba(255, 140, 26, 0.85));\n}\n.nema-unit {\n  font: 800 10px "DejaVu Sans Mono", monospace;\n  color: #c97a32;\n  align-self: flex-end;\n  padding-bottom: 3px;\n}\n.nema-keys {\n  display: grid;\n  grid-template-columns: repeat(4, 1fr);\n  gap: 4px;\n  margin-top: 7px;\n  padding: 5px;\n  background: #171b1f;\n  border-radius: 5px;\n  border: 1px solid #2d343b;\n}\n.nema-keys button {\n  padding: 6px 2px;\n  font-size: 10px;\n  background: #232a31;\n  border-color: #3f4a54;\n}\n.nema-keys button.k-amber { border-color: #9e6220; color: #ffbe55; }\n.nema-keys button.k-green { background: #1c3a25; border-color: #3f7c4f; color: #b7f0bf; }\n.nema-keys button.k-red { background: #4a1e1b; border-color: #8f3a34; color: #ffb3ac; }\n.nema-keys button.sel { background: #ff9422; color: #111; }\n.nema-msg {\n  margin-top: 5px;\n  font: 600 10.5px "DejaVu Sans Mono", monospace;\n  color: #16191c;\n  min-height: 14px;\n  text-align: center;\n}\n\n/* Bottom Field Guidance + Tactile Tool Belt */\n.pb-hint-bar {\n  position: absolute;\n  left: 50%;\n  bottom: 92px;\n  transform: translateX(-50%);\n  max-width: min(740px, 94vw);\n  padding: 6px 14px;\n  border-radius: 4px;\n  background: rgba(14, 17, 20, 0.86);\n  border: 1px solid #353e47;\n  color: #e9d4ad;\n  font: 600 12px "DejaVu Sans Mono", monospace;\n  text-align: center;\n  pointer-events: none;\n  z-index: 9;\n}\n.pb-belt {\n  position: absolute;\n  left: 50%;\n  bottom: 12px;\n  transform: translateX(-50%);\n  max-width: 96vw;\n  background: rgba(14, 17, 20, 0.92);\n  border: 1px solid #333c45;\n  border-radius: 7px;\n  padding: 7px 10px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  align-items: center;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);\n  z-index: 12;\n}\n.belt-group,\n.belt-sub {\n  display: flex;\n  gap: 5px;\n  flex-wrap: wrap;\n  justify-content: center;\n  align-items: center;\n}\n.belt-btn kbd {\n  display: inline-block;\n  margin-right: 4px;\n  padding: 0 4px;\n  border-radius: 2px;\n  background: rgba(0, 0, 0, 0.35);\n  font: 800 10px monospace;\n}\n.sub-lbl {\n  font: 700 10.5px "DejaVu Sans Mono", monospace;\n  color: #8f9ba6;\n}\n.sub-sep {\n  color: #3f4852;\n}\n.sub-tip {\n  font: 600 11px "DejaVu Sans Mono", monospace;\n  color: #ffbe55;\n}\n\n/* Physical Hinged NEMA J-Box + Fluke 87V Multimeter Modal */\n.pb-jbox-modal {\n  position: absolute;\n  inset: 0;\n  background: rgba(7, 9, 12, 0.78);\n  backdrop-filter: blur(5px);\n  display: grid;\n  place-items: center;\n  padding: 16px;\n  z-index: 30;\n}\n.pb-jbox-modal[hidden] { display: none; }\n.jbox-card {\n  width: min(880px, 96vw);\n  background: #171b1f;\n  border: 2px solid #4c5660;\n  border-radius: 8px;\n  padding: 16px;\n  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);\n}\n.jbox-header {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 12px;\n  flex-wrap: wrap;\n  padding-bottom: 12px;\n  border-bottom: 1px solid #2e353d;\n}\n.jbox-header small {\n  color: #ff9422;\n  font: 700 11px monospace;\n}\n.jbox-header h3 {\n  margin: 2px 0 0;\n  font-size: 16px;\n}\n.jbox-head-btns {\n  display: flex;\n  gap: 6px;\n}\n.jbox-stage {\n  display: grid;\n  grid-template-columns: minmax(0, 1.35fr) 265px;\n  gap: 16px;\n  margin-top: 14px;\n  align-items: stretch;\n}\n.jbox-pcb {\n  position: relative;\n  background: radial-gradient(circle at 20% 20%, #1c3125, #111d17);\n  border: 2px solid #2c4a38;\n  border-radius: 6px;\n  padding: 14px;\n  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.65);\n}\n.jbox-wires {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n  pointer-events: none;\n  z-index: 4;\n}\n.jbox-rows {\n  position: relative;\n  z-index: 2;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n.pcb-ch {\n  display: grid;\n  grid-template-columns: 64px repeat(4, 1fr);\n  gap: 7px;\n  align-items: center;\n  padding: 7px 8px;\n  background: rgba(10, 16, 13, 0.68);\n  border: 1px solid #2b4435;\n  border-radius: 5px;\n}\n.pcb-ch-lbl {\n  font: 800 12px "DejaVu Sans Mono", monospace;\n  color: #cfe0d5;\n}\n.pcb-term {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 4px;\n  padding: 7px 4px !important;\n  background: #1a2420 !important;\n  border: 1px solid #354c40 !important;\n}\n.wire-lead {\n  width: 100%;\n  height: 4px;\n  border-radius: 2px;\n}\n.wire-red { background: #d94336; }\n.wire-blk { background: #262a2e; border: 1px solid #555; }\n.wire-grn { background: #3fa85c; }\n.wire-wht { background: #e8e4d8; }\n.brass-screw {\n  width: 24px;\n  height: 24px;\n  border-radius: 50%;\n  background: linear-gradient(135deg, #d8b25a 43%, #3b2d12 45% 55%, #b68a32 57%);\n  border: 2px solid #7c5c1f;\n  transition: transform 0.14s;\n}\n.pcb-term.screw-loose .brass-screw {\n  border-color: #ff9422;\n  box-shadow: 0 0 10px rgba(255, 148, 34, 0.85);\n}\n.pcb-term.has-red { border-color: #e03e2d !important; }\n.pcb-term.has-blk { border-color: #fff !important; }\n\n/* Rugged Fluke 87V Yellow Elastomer Holster */\n.fluke-body {\n  background: linear-gradient(160deg, #d49b1a, #b67e10);\n  border: 3px solid #2b2312;\n  border-radius: 12px;\n  padding: 12px;\n  color: #16181a;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 20px rgba(0, 0, 0, 0.55);\n}\n.fluke-top {\n  display: flex;\n  justify-content: space-between;\n  font: 900 10px monospace;\n  letter-spacing: 0.06em;\n}\n.fluke-lcd {\n  position: relative;\n  background: #8e9a78;\n  border: 4px solid #242729;\n  border-radius: 5px;\n  padding: 10px 10px 8px;\n  text-align: right;\n  font-family: "DejaVu Sans Mono", monospace;\n  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.45);\n}\n.fluke-lcd small {\n  display: block;\n  text-align: left;\n  font-size: 9px;\n  font-weight: 800;\n  color: #252c1c;\n}\n.fluke-ghost {\n  position: absolute;\n  right: 10px;\n  bottom: 8px;\n  font: 900 28px monospace;\n  color: rgba(25, 32, 18, 0.12);\n  pointer-events: none;\n}\n.fluke-val {\n  position: relative;\n  font: 900 28px monospace;\n  color: #151c0f;\n}\n.fluke-controls {\n  display: flex;\n  gap: 5px;\n}\n.fluke-controls .lead-btn {\n  flex: 1;\n  background: #23272b;\n  color: #eee;\n}\n.fluke-controls .red-lead.active {\n  background: #c93326;\n  border-color: #ff8c80;\n  color: #fff;\n}\n.fluke-controls .blk-lead.active {\n  background: #111;\n  border-color: #fff;\n  color: #fff;\n}\n.fluke-tip {\n  margin: 0;\n  font-size: 11.5px;\n  line-height: 1.45;\n  color: #1c180f;\n}\n\n/* Collapsible Field Clipboard */\n.pb-clipboard {\n  position: absolute;\n  left: 12px;\n  bottom: 130px;\n  width: min(340px, 92vw);\n  max-height: calc(100vh - 250px);\n  overflow-y: auto;\n  background: rgba(17, 20, 24, 0.94);\n  border: 1px solid #3c4650;\n  border-top: 4px solid #ff9422;\n  border-radius: 6px;\n  padding: 12px;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);\n  z-index: 15;\n}\n.pb-clipboard[hidden] { display: none; }\n.clip-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  font: 800 11.5px monospace;\n  color: #ffbe55;\n  margin-bottom: 8px;\n}\n.clip-table {\n  margin: 8px 0;\n}\n.clip-row {\n  display: grid;\n  grid-template-columns: 1fr 1fr 1fr;\n  text-align: right;\n  padding: 6px 4px;\n  border-bottom: 1px solid #293138;\n  font: 13px monospace;\n}\n.clip-row > :first-child { text-align: left; }\n.clip-row.cur { color: #ffbe55; background: rgba(255, 148, 34, 0.12); }\n.clip-coach {\n  padding: 8px 10px;\n  background: #1d241c;\n  border: 1px solid #4a6640;\n  border-radius: 5px;\n  margin-bottom: 8px;\n  font-size: 12px;\n}\n.clip-coach small { color: #9cd483; font-weight: 800; }\n.clip-coach p { margin: 4px 0 0; }\n.clip-score {\n  padding: 10px;\n  border-radius: 6px;\n  background: #16211b;\n  border: 1px solid #446b50;\n  margin-bottom: 10px;\n}\n.clip-grade-row { display: flex; gap: 10px; align-items: center; }\n.clip-badge {\n  width: 44px;\n  height: 44px;\n  border-radius: 7px;\n  display: grid;\n  place-items: center;\n  font: 900 24px monospace;\n  background: #ff9422;\n  color: #111;\n}\n.clip-badge.rank-A { background: #7eb865; color: #111; }\n.clip-badge.rank-B { background: #5c8bb8; color: #fff; }\n.clip-badge.rank-C { background: #e05245; color: #fff; }\n.clip-score h4 { margin: 2px 0; font-size: 15px; }\n.clip-meta { font: 700 11px monospace; color: #ffbe55; }\n.clip-root { margin: 8px 0 4px; font-size: 12px; }\n.clip-score ul { margin: 0 0 8px; padding-left: 16px; font-size: 12px; color: #c7d9ce; }\n.clip-btn-row,\n.clip-form { display: flex; gap: 6px; margin-top: 8px; }\n.clip-btn-row button { flex: 1; }\n.clip-form input,\n.splash-code-row input {\n  flex: 1;\n  min-width: 0;\n  padding: 6px 8px;\n  background: #0f1215;\n  border: 1px solid #3c4650;\n  border-radius: 4px;\n  color: #f0f3f6;\n  font: 600 12px monospace;\n}\n.clip-saved { margin-top: 6px; font: 700 11.5px monospace; color: #9cd483; }\n.clip-board {\n  margin-top: 8px;\n  padding-top: 6px;\n  border-top: 1px solid #2e4838;\n  font: 11.5px monospace;\n}\n.clip-board > div,\n.splash-board > div {\n  display: flex;\n  justify-content: space-between;\n  padding: 3px 0;\n}\n\n/* Stamped-Metal Dispatch Overlay */\n.pb-splash {\n  position: absolute;\n  inset: 0;\n  background: rgba(8, 10, 13, 0.72);\n  backdrop-filter: blur(6px);\n  display: grid;\n  place-items: center;\n  padding: 16px;\n  z-index: 40;\n}\n.pb-splash[hidden] { display: none; }\n.splash-panel {\n  width: min(590px, 95vw);\n  background: #13171b;\n  border: 1px solid #3c4650;\n  border-top: 4px solid #ff9422;\n  border-radius: 8px;\n  padding: 22px 24px;\n  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);\n}\n.splash-top {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  margin-bottom: 10px;\n}\n.splash-panel h1 {\n  margin: 0 0 8px;\n  font-size: clamp(22px, 3vw, 29px);\n  letter-spacing: -0.02em;\n}\n.splash-panel p {\n  margin: 0 0 16px;\n  color: #b4bec7;\n  font-size: 13.5px;\n  line-height: 1.5;\n}\n.splash-grid {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 8px;\n}\n.splash-grid button {\n  padding: 11px 10px;\n  font-size: 12px;\n}\n.splash-primary {\n  background: #ff9422 !important;\n  color: #111315 !important;\n  border-color: #ff9422 !important;\n}\n.splash-code-row {\n  display: flex;\n  gap: 6px;\n  margin-top: 10px;\n}\n.splash-board {\n  margin-top: 14px;\n  padding: 10px 12px;\n  background: #0e1114;\n  border: 1px solid #2a323a;\n  border-radius: 5px;\n  font: 12px monospace;\n}\n.splash-board small {\n  display: block;\n  margin-bottom: 6px;\n  color: #ffbe55;\n}\n.rank-pill {\n  display: inline-block;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #ff9422;\n  color: #111;\n}\n.splash-foot {\n  margin-top: 12px;\n  text-align: right;\n}\n.splash-dismiss {\n  background: transparent !important;\n  border-color: transparent !important;\n  color: #8b96a0 !important;\n}\n\n@media (max-width: 850px) {\n  .pb-top-left {\n    max-width: calc(100vw - 24px);\n    padding: 7px 9px;\n  }\n  .pb-nema {\n    top: auto;\n    bottom: 112px;\n    right: 8px;\n    width: 224px;\n    padding: 7px 8px;\n  }\n  .seg-char { width: 18px; height: 30px; }\n  .pb-hint-bar { display: none; }\n  .jbox-stage { grid-template-columns: 1fr; }\n  .splash-grid { grid-template-columns: 1fr; }\n}\n';
+
+  // src/floor/physical-ui.js
+  var SEG_MAP = {
+    "0": "abcdef",
+    "1": "bc",
+    "2": "abged",
+    "3": "abgcd",
+    "4": "fgbc",
+    "5": "afgcd",
+    "6": "afgcde",
+    "7": "abc",
+    "8": "abcdefg",
+    "9": "abcdfg",
+    "-": "g",
+    "O": "abcdef",
+    "F": "aefg",
+    " ": ""
+  };
+  var SEG_PATHS = {
+    a: "M6,3 L22,3 L19,7 L9,7 Z",
+    b: "M23,4 L25,6 L23,21 L20,19 L21,8 Z",
+    c: "M22,24 L24,26 L22,41 L19,38 L20,27 Z",
+    d: "M5,42 L21,42 L18,38 L8,38 Z",
+    e: "M4,25 L7,27 L6,38 L3,40 L2,26 Z",
+    f: "M5,5 L8,8 L7,19 L4,21 L3,7 Z",
+    g: "M6,22.5 L9,20.5 L19,20.5 L22,22.5 L19,24.5 L9,24.5 Z"
+  };
+  function renderSevenSeg(rawStr, slots = 6) {
+    const str = String(rawStr);
+    const tokens = [];
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === "." && tokens.length) {
+        tokens[tokens.length - 1].dot = true;
+      } else {
+        tokens.push({ ch: ch.toUpperCase(), dot: false });
+      }
+    }
+    while (tokens.length < slots) tokens.unshift({ ch: " ", dot: false });
+    const trimmed = tokens.slice(-slots);
+    return trimmed.map(({ ch, dot }) => {
+      const lit = SEG_MAP[ch] || "";
+      const segs = Object.entries(SEG_PATHS).map(
+        ([k, d]) => `<path d="${d}" class="${lit.includes(k) ? "seg-on" : "seg-off"}"/>`
+      ).join("");
+      return `<svg viewBox="0 0 28 46" class="seg-char" aria-hidden="true">${segs}<circle cx="25.5" cy="40.5" r="2.2" class="${dot ? "seg-on" : "seg-off"}"/></svg>`;
+    }).join("");
+  }
+  function startPhysicalFloor(app, initial = dispatch("weekly"), options = {}) {
+    const sfx = createSfx();
+    const wk = isoWeekCode();
+    let s = initial;
+    let mode = options.mode === "rookie" ? "rookie" : "veteran";
+    let showSplash = options.showSplash ?? false;
+    let showJbox = false;
+    let showClipboard = false;
+    let showKeypad = true;
+    let tool = "hand";
+    let jboxTool = "probe";
+    let redPort = null;
+    let blackPort = null;
+    let activeLead = "red";
+    let tel = createTelemetry(mode);
+    let result = null;
+    let savedScore = false;
+    let copiedCard = false;
+    let statusHint = "Drag the 500 lb cast-iron weight onto the deck, or press C to crouch under the frame with your LED work light.";
+    const dw = indicator();
+    let shownGross = dw.gross(s);
+    let settleRaf = 0;
+    let settling = false;
+    let screwProgress = 0;
+    let screwTimer = null;
+    app.innerHTML = `<style>${physical_default}</style>
+  <div class="pb-root">
+    <div class="pb-viewport"></div>
+
+    <!-- Top-Left Industrial Work Order Strip -->
+    <header class="pb-top-left">
+      <div class="pb-brand-row">
+        <span class="pb-stencil-brand">DEADWEIGHT</span>
+        <span class="pb-tag pb-site-tag"></span>
+        <span class="pb-tag pb-code-tag"></span>
+        <span class="pb-tag pb-clock-tag">00:00</span>
+      </div>
+      <div class="pb-complaint"></div>
+      <div class="pb-top-btns">
+        <button data-pb="splash" title="Open Dispatch & Weekly Check-Up Menu">Dispatch</button>
+        <button data-pb="weekly" class="pb-amber-btn">${wk.label}</button>
+        <button data-pb="random">New Call</button>
+        <button data-pb="mode"></button>
+        <button data-pb="sfx"></button>
+        <button data-pb="yard">3D Truck Yard</button>
+      </div>
+    </header>
+
+    <!-- Top-Right Stainless NEMA 4X DW 510 7-Segment Indicator -->
+    <aside class="pb-nema">
+      <div class="nema-screw tl"></div><div class="nema-screw tr"></div>
+      <div class="nema-screw bl"></div><div class="nema-screw br"></div>
+      <div class="nema-top">
+        <span>DEADWEIGHT \xB7 DW-510</span>
+        <button data-pb="toggle-keys" class="nema-mini-btn">KEYS</button>
+      </div>
+      <div class="nema-glass">
+        <div class="nema-leds">
+          <span class="led-zero">ZERO</span>
+          <span class="led-motion">MOTION</span>
+          <span class="led-stable">STABLE</span>
+          <span class="led-cal">CAL</span>
+        </div>
+        <div class="nema-digits" aria-live="polite"></div>
+        <div class="nema-unit">lb</div>
+      </div>
+      <div class="nema-keys"></div>
+      <div class="nema-msg"></div>
+    </aside>
+
+    <!-- Live Physical Guidance / Hint Strip -->
+    <div class="pb-hint-bar">
+      <span class="pb-hint-text"></span>
+    </div>
+
+    <!-- Bottom Physical Tool Belt -->
+    <nav class="pb-belt" aria-label="Field tool belt">
+      <div class="belt-group">
+        <button data-pb="tool-hand" class="belt-btn"><kbd>1</kbd> Weight / Hands</button>
+        <button data-pb="tool-jack" class="belt-btn"><kbd>2</kbd> Bottle Jack</button>
+        <button data-pb="tool-ratchet" class="belt-btn"><kbd>3</kbd> Ratchet</button>
+        <button data-pb="toggle-jbox" class="belt-btn"><kbd>J</kbd> J-Box + Fluke</button>
+        <button data-pb="crouch" class="belt-btn"><kbd>C</kbd> Crouch + Light</button>
+        <button data-pb="toggle-clip" class="belt-btn"><kbd>B</kbd> Clipboard</button>
+      </div>
+      <div class="belt-sub"></div>
+    </nav>
+
+    <!-- Physical Hinged NEMA J-Box + Draggable Fluke 87V Multimeter Drawer -->
+    <section class="pb-jbox-modal" hidden>
+      <div class="jbox-card">
+        <div class="jbox-header">
+          <div>
+            <small>NEMA 4X SUMMING BOX \xB7 10V EXC \xB7 2 mV/V</small>
+            <h3>Drag Red (+V) &amp; Black (COM) probes onto brass screws</h3>
+          </div>
+          <div class="jbox-head-btns">
+            <button data-pb="jb-probe" class="active">Fluke Probes</button>
+            <button data-pb="jb-driver">Flathead Driver</button>
+            <button data-pb="toggle-jbox">Close Door</button>
+          </div>
+        </div>
+        <div class="jbox-stage">
+          <div class="jbox-pcb">
+            <svg class="jbox-wires" viewBox="0 0 600 320" preserveAspectRatio="none"></svg>
+            <div class="jbox-rows"></div>
+          </div>
+          <div class="fluke-body">
+            <div class="fluke-top"><span>FLUKE-STYLE 87V</span><span>TRUE RMS</span></div>
+            <div class="fluke-lcd">
+              <small>DC / AUTO</small>
+              <div class="fluke-ghost">88.888</div>
+              <output class="fluke-val">\u2014 \u2014 \u2014</output>
+            </div>
+            <div class="fluke-controls">
+              <button data-pb="lead-red" class="lead-btn red-lead">+V RED</button>
+              <button data-pb="lead-black" class="lead-btn blk-lead">COM BLK</button>
+              <button data-pb="lead-clear" class="lead-btn">CLEAR</button>
+            </div>
+            <p class="fluke-tip">Drag probes or click any terminal screw. Check <b>E+ / E\u2212</b> (10.000 V) and <b>S+ / S\u2212</b> (~0.800 mV empty). With <b>Flathead Driver</b>, hold on a backed-out screw to tighten it.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Collapsible Field Clipboard (Corner Log, Rookie Coach, Call Code & Verified Scorecard) -->
+    <aside class="pb-clipboard" hidden></aside>
+
+    <!-- Stamped-Metal Dispatch Overlay (Opens over live 3D bay) -->
+    <div class="pb-splash" hidden></div>
+  </div>`;
+    const q = (sel) => app.querySelector(sel);
+    const viewport = q(".pb-viewport");
+    const bay2 = createPhysicalBay(viewport, {
+      onHint(msg) {
+        statusHint = msg;
+        q(".pb-hint-text").textContent = msg;
+      },
+      onSfx(kind) {
+        if (kind === "drop") sfx.dropWeight();
+        else if (kind === "unload") sfx.unloadWeight();
+        else if (kind === "wrench") sfx.wrench();
+        else if (kind === "cable") sfx.cableSnap();
+        else if (kind === "jackUp") sfx.jack(true);
+        else if (kind === "jackDown") sfx.jack(false);
+      },
+      onOpenJbox() {
+        showJbox = true;
+        bay2.setJboxDoorOpen(true);
+        sfx.cableSnap();
+        renderAll();
+      },
+      onLiveWeight() {
+        const target = dw.gross(s);
+        shownGross = target;
+        updateDigits(target, true);
+        updateMeterLive(0);
+      },
+      onWeightSettled() {
+        tel.moves++;
+        const target = dw.gross(s);
+        const drag = !s.fixed && (s.kind === "bind" || s.kind === "foot") && (s.at === s.bad || s.at === -1);
+        animateGrossTo(target, drag);
+        if (s.done && !result) {
+          tel.finishedAt = Date.now();
+          result = evaluateRun(s, tel);
+          showClipboard = true;
+          sfx.verified();
+          statusHint = `VERIFIED 5/5! Grade ${result.rank} (${result.score}/100) in ${result.clock}.`;
+        }
+        renderAll();
+      },
+      onWrongAction() {
+        tel.wrongActions++;
+        sfx.badGuess();
+      },
+      onPhysicalRepair(corner, action) {
+        const ok = repair(s, corner, action);
+        if (ok) {
+          sfx.fixGood();
+          bay2.syncFaultVisuals(s);
+          statusHint = `${FAULT_META[s.kind]?.fixSummary || "Repair complete"}! Lower deck if raised, then run CAL 0 \u2192 Center 500 lb \u2192 SPAN \u2192 SAVE.`;
+        } else {
+          sfx.badGuess();
+          if (action === "cell") {
+            tel.wastedCells++;
+            tel.wastedCost += 385;
+            statusHint = "PARTS CANNON! That cell was healthy ($385 wasted). Recheck your J-box voltages and corner gaps!";
+          } else {
+            tel.wrongActions++;
+            statusHint = "That repair didn't fix the underlying fault\u2014keep diagnosing!";
+          }
+        }
+        renderAll();
+      },
+      onStateChange() {
+        renderAll();
+      }
+    });
+    bay2.resetPhysicalState(s);
+    function updateDigits(val, isMotion = false) {
+      const digEl = q(".nema-digits");
+      const unitEl = q(".nema-unit");
+      if (!digEl) return;
+      const offline = !dw.on;
+      const ratioSel = q('[data-dw="ratio"].sel');
+      const infoSel = q('[data-dw="info"].sel');
+      let text = "OFF";
+      let unit = "";
+      if (!offline) {
+        if (ratioSel) {
+          const ratio = mv(s).reduce((a, b) => a + b, 0) / 40;
+          text = ratio.toFixed(4);
+          unit = "mV/V";
+        } else if (infoSel) {
+          text = "5000";
+          unit = "CAP";
+        } else {
+          text = String(val);
+          unit = "lb";
+        }
+      }
+      digEl.innerHTML = renderSevenSeg(text, 6);
+      unitEl.textContent = unit;
+      const drifting = !offline && !s.fixed && s.kind === "moisture";
+      q(".led-zero")?.classList.toggle("lit", !offline && !ratioSel && Number(val) === 0);
+      q(".led-motion")?.classList.toggle("lit", !offline && (isMotion || drifting));
+      q(".led-stable")?.classList.toggle("lit", !offline && !isMotion && !drifting);
+      q(".led-cal")?.classList.toggle("lit", !offline && dw.pending);
+    }
+    function animateGrossTo(target, slowDrag = false) {
+      if (settleRaf) cancelAnimationFrame(settleRaf);
+      const startVal = shownGross;
+      const delta = target - startVal;
+      if (Math.abs(delta) < 1 || typeof requestAnimationFrame !== "function") {
+        shownGross = target;
+        settling = false;
+        updateDigits(target, false);
+        return;
+      }
+      settling = true;
+      const dur = slowDrag ? 600 : 410;
+      const t0 = performance.now();
+      let lastPaint = 0;
+      function step(now) {
+        const p = Math.min(1, (now - t0) / dur);
+        if (p >= 1) {
+          shownGross = target;
+          settling = false;
+          settleRaf = 0;
+          updateDigits(target, false);
+          return;
+        }
+        if (now - lastPaint >= 38) {
+          lastPaint = now;
+          const ease = slowDrag ? 1 - Math.pow(1 - p, 2.5) + Math.sin(p * Math.PI * 2.1) * 0.025 * (1 - p) : 1 - Math.exp(-5.1 * p) * Math.cos(p * Math.PI * 2.4);
+          shownGross = Math.round(startVal + delta * ease);
+          updateDigits(shownGross, true);
+        }
+        settleRaf = requestAnimationFrame(step);
+      }
+      updateDigits(Math.round(startVal + delta * 0.32), true);
+      settleRaf = requestAnimationFrame(step);
+    }
+    function portValues() {
+      const ex = excitations(s);
+      return mv(s).flatMap((v, idx) => [
+        ex[idx],
+        0,
+        ex[idx] / 2 + v / 2,
+        ex[idx] / 2 - v / 2
+      ]);
+    }
+    function updateMeterLive(jitter = 0) {
+      const out = q(".fluke-val");
+      if (!out) return;
+      if (redPort === null || blackPort === null) {
+        out.textContent = "\u2014 \u2014 \u2014";
+        return;
+      }
+      let diff = portValues()[redPort] - portValues()[blackPort];
+      const volts = Math.abs(diff) > 1e3;
+      if (jitter) {
+        if (volts) diff += jitter * 1;
+        else if (Math.abs(diff) > 1e-3) diff += jitter * 15e-4;
+        else diff += Math.max(0, jitter) * 1e-3;
+      }
+      out.textContent = volts ? (diff / 1e3).toFixed(3) + " V" : diff.toFixed(3) + " mV";
+    }
+    function drawFlukeLeads() {
+      const svg = q(".jbox-wires");
+      const pcb = q(".jbox-pcb");
+      if (!svg || !pcb) return;
+      const rect = pcb.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const leadPath = (portIdx, color, startX) => {
+        if (portIdx === null) return "";
+        const btn = pcb.querySelector(`[data-term="${portIdx}"]`);
+        if (!btn) return "";
+        const br = btn.getBoundingClientRect();
+        const tx = (br.left + br.width / 2 - rect.left) / rect.width * 600;
+        const ty = (br.top + br.height / 2 - rect.top) / rect.height * 320;
+        const cx1 = startX - 90;
+        const cy1 = 290;
+        const cx2 = tx + 65;
+        const cy2 = ty + 45;
+        return `
+        <path d="M${startX},318 C${cx1},${cy1} ${cx2},${cy2} ${tx},${ty}" fill="none" stroke="${color}" stroke-width="5.5" stroke-linecap="round" opacity="0.92"/>
+        <circle cx="${tx}" cy="${ty}" r="7.5" fill="${color}" stroke="#f5f5f5" stroke-width="2"/>
+        <circle cx="${tx}" cy="${ty}" r="2.5" fill="#111"/>
+      `;
+      };
+      svg.innerHTML = leadPath(blackPort, "#1a1f24", 545) + leadPath(redPort, "#e03e2d", 575);
+    }
+    function renderJbox() {
+      const modal = q(".pb-jbox-modal");
+      modal.hidden = !showJbox;
+      if (!showJbox) return;
+      q('[data-pb="jb-probe"]').classList.toggle("active", jboxTool === "probe");
+      q('[data-pb="jb-driver"]').classList.toggle("active", jboxTool === "driver");
+      q('[data-pb="lead-red"]').classList.toggle("active", activeLead === "red");
+      q('[data-pb="lead-black"]').classList.toggle("active", activeLead === "black");
+      const labels = [
+        { p: "E+", col: "wire-red" },
+        { p: "E\u2212", col: "wire-blk" },
+        { p: "S+", col: "wire-grn" },
+        { p: "S\u2212", col: "wire-wht" }
+      ];
+      q(".jbox-rows").innerHTML = [0, 1, 2, 3].map((ch) => {
+        const terms = labels.map((l, j) => {
+          const idx = ch * 4 + j;
+          const loose = !s.fixed && s.kind === "exc" && s.bad === ch && j === 0;
+          const cls = [
+            "pcb-term",
+            redPort === idx ? "has-red" : "",
+            blackPort === idx ? "has-blk" : "",
+            loose ? "screw-loose" : ""
+          ].filter(Boolean).join(" ");
+          return `<button class="${cls}" data-term="${idx}" data-ch="${ch}" data-port="${j}">
+              <span class="wire-lead ${l.col}"></span>
+              <span class="brass-screw" style="${loose ? `transform:rotate(${42 - screwProgress * 42}deg)` : ""}"></span>
+              <small>${l.p}</small>
+            </button>`;
+        }).join("");
+        return `<div class="pcb-ch"><div class="pcb-ch-lbl">CELL ${ch + 1}</div>${terms}</div>`;
+      }).join("");
+      updateMeterLive(0);
+      requestAnimationFrame(drawFlukeLeads);
+    }
+    function renderNemaKeypad() {
+      const keysEl = q(".nema-keys");
+      keysEl.hidden = !showKeypad;
+      if (!showKeypad) return;
+      const btns = [
+        ["temp", "ZERO", "k-green"],
+        ["cal", "CAL 0", "k-amber"],
+        ["span", "SPAN", "k-amber"],
+        ["save", "SAVE", "k-amber"],
+        ["ratio", "mV/V", ""],
+        ["deck", "GROSS", ""],
+        ["esc", "ESC", ""],
+        ["pwr", "PWR", "k-red"]
+      ];
+      keysEl.innerHTML = btns.map(
+        ([id, lbl, cls]) => `<button data-dw="${id}" class="${cls}">${lbl}</button>`
+      ).join("");
+    }
+    function renderClipboard() {
+      const el = q(".pb-clipboard");
+      el.hidden = !showClipboard;
+      if (!showClipboard) return;
+      const rows = names.map(
+        (n, i) => `<div class="clip-row ${s.at === i ? "cur" : ""}"><b>${n}</b><span>${s.pre[i] ?? "\u2014"}</span><span>${s.post[i] ?? "\u2014"}</span></div>`
+      ).join("");
+      const coachHtml = mode === "rookie" ? `<div class="clip-coach"><small>ROOKIE FIELD GUIDE</small><p>${rookieCoach(s, {
+        focus: bay2.crouched ? bay2.focusCorner : -1,
+        stage: bay2.jackLift >= 0.8 ? 1 : 0,
+        tool: showJbox ? "meter" : "record",
+        probedExc: tel.probedExc,
+        probedSig: tel.probedSig,
+        checkedGaps: tel.checkedGaps
+      })}</p></div>` : "";
+      let scoreHtml = "";
+      if (s.done && result) {
+        const board2 = loadLeaderboard();
+        const top = board2.slice(0, 5);
+        scoreHtml = `<div class="clip-score">
+        <div class="clip-grade-row">
+          <div class="clip-badge rank-${result.rank}">${result.rank}</div>
+          <div>
+            <small>${result.weeklyId ? `WEEKLY CHECK-UP \xB7 ${result.weeklyId}` : `VERIFIED \xB7 ${result.code}`}</small>
+            <h4>${result.title} \xB7 ${result.score}/100</h4>
+            <div class="clip-meta">${result.clock} \xB7 Wasted parts: $${result.wastedCost}</div>
+          </div>
+        </div>
+        <div class="clip-root"><b>Root cause:</b> ${result.faultLabel} (${result.cornerLabel})</div>
+        <ul>${result.breakdown.map((b) => `<li>${b}</li>`).join("")}</ul>
+        <div class="clip-btn-row">
+          <button data-pb="copycard" class="pb-amber-btn">${copiedCard ? "Copied!" : "Copy Branch Card"}</button>
+          <button data-pb="random">Next Dispatch</button>
+        </div>
+        ${savedScore ? `<div class="clip-saved">Logged to branch board!</div>` : `<form class="clip-form" data-pb-form="saveboard">
+                <input name="tech" maxlength="18" placeholder="Initials / Name" value="${getSavedTech().replace(/"/g, "&quot;")}" />
+                <button type="submit">Log</button>
+              </form>`}
+        ${top.length ? `<div class="clip-board"><small>BRANCH LEADERBOARD</small>${top.map(
+          (r, i) => `<div><span>#${i + 1} <b>${r.tech}</b> <small>${r.code}</small></span><span><b>${r.rank}</b> ${r.score} \xB7 ${r.clock}</span></div>`
+        ).join("")}</div>` : ""}
+      </div>`;
+      }
+      el.innerHTML = `
+      <div class="clip-head">
+        <span>FIELD CLIPBOARD \xB7 ${s.code || "CHECK"}</span>
+        <button data-pb="toggle-clip">\u2715</button>
+      </div>
+      ${scoreHtml}
+      ${coachHtml}
+      <div class="clip-table">
+        <div class="clip-row clip-th"><small>POS</small><small>AS FOUND</small><small>RETEST</small></div>
+        ${rows}
+      </div>
+      <form class="clip-form" data-pb-form="loadcode">
+        <input name="code" maxlength="12" placeholder="Branch code (${wk.code})" value="${s.code || ""}" />
+        <button type="submit">Load</button>
+      </form>
+    `;
+    }
+    function renderSplash() {
+      const el = q(".pb-splash");
+      el.hidden = !showSplash;
+      if (!showSplash) return;
+      const board2 = loadLeaderboard().slice(0, 4);
+      el.innerHTML = `<div class="splash-panel">
+      <div class="splash-top">
+        <span class="pb-stencil-brand">DEADWEIGHT</span>
+        <span class="pb-tag">${wk.id} \xB7 CODE ${wk.code}</span>
+      </div>
+      <h1>Physical Scale-Tech Field Check-Up</h1>
+      <p>No multiple-choice compliance slides. Grab and drag the 500 lb cast-iron weight across the steel deck, crouch under the frame with your LED work light, pump the hydraulic jack, spin mounting bolts with a ratchet, and probe the wall J-box with live Fluke leads.</p>
+      <div class="splash-grid">
+        <button data-pb="start-weekly" class="splash-primary">Start ${wk.label} Check-Up (Blind) \u2192</button>
+        <button data-pb="start-random">Endless Dispatch (8 Faults / 12 Bays)</button>
+        <button data-pb="start-rookie">New Tech Training (Guided)</button>
+        <button data-pb="yard">Classic 3D Truck Scale Yard</button>
+      </div>
+      <form class="splash-code-row" data-pb-form="loadcode">
+        <input name="code" maxlength="12" placeholder="Enter coworker's Call Code (e.g. ${wk.code})" />
+        <button type="submit">Load Exact Call</button>
+      </form>
+      ${board2.length ? `<div class="splash-board"><small>LOCAL BRANCH SCOREBOARD</small>${board2.map(
+        (r, i) => `<div><span>#${i + 1} <b>${r.tech}</b> \xB7 ${r.code}</span><span><b class="rank-pill rank-${r.rank}">${r.rank}</b> ${r.score} \xB7 ${r.clock}</span></div>`
+      ).join("")}</div>` : ""}
+      <div class="splash-foot">
+        <button data-pb="close-splash" class="splash-dismiss">Resume Current Bay</button>
+      </div>
+    </div>`;
+    }
+    function renderBeltSub() {
+      const sub = q(".belt-sub");
+      if (bay2.crouched) {
+        const jc = bay2.jackCorner;
+        const lifted = bay2.jackLift >= 0.8;
+        const ca = jc >= 0 ? bay2.getCellState(jc) : null;
+        sub.innerHTML = `
+        <span class="sub-lbl">CRAWL:</span>
+        ${[0, 1, 2, 3].map(
+          (i) => `<button data-pb="crawl-${i}" class="${bay2.focusCorner === i ? "active" : ""}">C${i + 1}</button>`
+        ).join("")}
+        <span class="sub-sep">|</span>
+        ${jc === bay2.focusCorner ? `<button data-pb="pump-jack" class="pb-amber-btn">Pump Jack (${Math.round(bay2.jackLift * 100)}%)</button>
+               <button data-pb="lower-jack">Release Valve</button>
+               ${ca?.removed ? `<button data-pb="refit-orig">Refit Original</button>` : ""}` : `<button data-pb="place-jack">Place Bottle Jack at C${bay2.focusCorner + 1}</button>`}
+        ${lifted ? `<span class="sub-tip">Hold directly on Bolts / Cable / Debris / Foot in 3D!</span>` : ""}
+      `;
+      } else {
+        sub.innerHTML = `
+        <span class="sub-lbl">500 LB WEIGHT (DRAG IN 3D OR DROP):</span>
+        ${names.map(
+          (n, i) => `<button data-pb="drop-${i}" class="${s.at === i ? "active" : ""}">${n}</button>`
+        ).join("")}
+        <button data-pb="drop-off">Off Deck</button>
+      `;
+      }
+    }
+    function renderAll() {
+      q(".pb-site-tag").textContent = s.weekly ? `${s.site} \xB7 ${s.weekly.label}` : s.site;
+      q(".pb-code-tag").textContent = s.code || "PRACTICE";
+      q(".pb-complaint").textContent = s.complaint;
+      q('[data-pb="mode"]').textContent = mode === "rookie" ? "Rookie" : "Veteran";
+      q('[data-pb="mode"]').classList.toggle("active", mode === "rookie");
+      q('[data-pb="sfx"]').textContent = sfx.muted ? "SFX Off" : "SFX On";
+      q(".pb-hint-text").textContent = statusHint;
+      q('[data-pb="tool-hand"]').classList.toggle("active", tool === "hand");
+      q('[data-pb="tool-jack"]').classList.toggle("active", tool === "jack");
+      q('[data-pb="tool-ratchet"]').classList.toggle("active", tool === "ratchet");
+      q('[data-pb="toggle-jbox"]').classList.toggle("active", showJbox);
+      q('[data-pb="crouch"]').classList.toggle("active", bay2.crouched);
+      q('[data-pb="toggle-clip"]').classList.toggle("active", showClipboard);
+      renderBeltSub();
+      renderJbox();
+      renderClipboard();
+      renderSplash();
+      if (!settling) updateDigits(dw.gross(s), false);
+    }
+    function loadNewCall(nextCall, nextMode = mode, msg) {
+      s = nextCall;
+      mode = nextMode;
+      tel = createTelemetry(mode);
+      result = null;
+      savedScore = false;
+      copiedCard = false;
+      showSplash = false;
+      showJbox = false;
+      bay2.setJboxDoorOpen(false);
+      redPort = blackPort = null;
+      screwProgress = 0;
+      dw.reset();
+      bay2.resetPhysicalState(s);
+      bay2.setCrouch(false);
+      shownGross = dw.gross(s);
+      statusHint = msg || `Dispatched ${s.code} (${s.site}). Drag the 500 lb cast-iron weight onto the deck or crouch with [C] + LED work light.`;
+      renderAll();
+    }
+    app.addEventListener("click", (e) => {
+      const dwBtn = e.target.closest("[data-dw]");
+      if (dwBtn) {
+        const key2 = dwBtn.dataset.dw;
+        const msg = dw.handle(key2, s, bay2.jackLift > 0.15);
+        q(".nema-msg").textContent = msg;
+        if (key2 === "save" && s.spanned) sfx.keyBeep("save");
+        else if (key2 === "pwr") sfx.keyBeep("pwr");
+        else if (/Unload|Capture|Press|Outside|isolated/.test(msg)) sfx.keyBeep("error");
+        else sfx.keyBeep();
+        app.querySelectorAll("[data-dw]").forEach((b) => {
+          if (b.dataset.dw === "ratio") b.classList.toggle("sel", key2 === "ratio" ? !b.classList.contains("sel") : false);
+        });
+        animateGrossTo(dw.gross(s), false);
+        renderClipboard();
+        return;
+      }
+      const term = e.target.closest("[data-term]");
+      if (term && jboxTool === "probe") {
+        const idx = Number(term.dataset.term);
+        sfx.probeTap();
+        tel.probes++;
+        if (activeLead === "red") {
+          redPort = idx;
+          if (blackPort === idx) blackPort = null;
+          activeLead = "black";
+        } else {
+          blackPort = idx;
+          if (redPort === idx) redPort = null;
+          activeLead = "red";
+        }
+        if (redPort !== null && blackPort !== null) {
+          const c1 = Math.floor(redPort / 4), c2 = Math.floor(blackPort / 4), p1 = redPort % 4, p2 = blackPort % 4;
+          if (c1 === c2) {
+            if (p1 === 0 && p2 === 1 || p1 === 1 && p2 === 0) tel.probedExc = true;
+            if (p1 === 2 && p2 === 3 || p1 === 3 && p2 === 2) tel.probedSig = true;
+          }
+        }
+        renderJbox();
+        return;
+      }
+      const btn = e.target.closest("[data-pb]");
+      if (!btn) return;
+      const act = btn.dataset.pb;
+      if (act === "splash") {
+        showSplash = !showSplash;
+        renderSplash();
+      } else if (act === "close-splash") {
+        showSplash = false;
+        renderSplash();
+      } else if (act === "start-weekly" || act === "weekly") {
+        loadNewCall(dispatch("weekly"), act === "start-weekly" ? "veteran" : mode, `Weekly Check-Up (${wk.code}) active! Same blind fault for your whole branch.`);
+      } else if (act === "start-random" || act === "random") {
+        loadNewCall(dispatch(), mode);
+      } else if (act === "start-rookie") {
+        loadNewCall(dispatch("weekly"), "rookie", `Rookie Guided Check-Up (${wk.code}) \u2014 open Clipboard [B] anytime for step hints.`);
+        showClipboard = true;
+        renderClipboard();
+      } else if (act === "yard") {
+        options.onOpenYard?.();
+      } else if (act === "mode") {
+        mode = mode === "rookie" ? "veteran" : "rookie";
+        tel.mode = mode;
+        sfx.keyBeep();
+        renderAll();
+      } else if (act === "sfx") {
+        if (!sfx.toggleMute()) sfx.keyBeep("save");
+        renderAll();
+      } else if (act === "toggle-keys") {
+        showKeypad = !showKeypad;
+        renderNemaKeypad();
+      } else if (act === "toggle-jbox") {
+        showJbox = !showJbox;
+        bay2.setJboxDoorOpen(showJbox);
+        sfx.cableSnap();
+        renderAll();
+      } else if (act === "toggle-clip") {
+        showClipboard = !showClipboard;
+        renderAll();
+      } else if (act === "crouch") {
+        bay2.setCrouch(!bay2.crouched, bay2.focusCorner);
+      } else if (act.startsWith("crawl-")) {
+        const ci = Number(act.slice(6));
+        tel.checkedGaps.add(ci);
+        bay2.setCrouch(true, ci);
+      } else if (act === "tool-hand") {
+        tool = "hand";
+        bay2.setTool("hand");
+        renderAll();
+      } else if (act === "tool-jack") {
+        tool = "jack";
+        bay2.setTool("jack");
+        renderAll();
+      } else if (act === "tool-ratchet") {
+        tool = "ratchet";
+        bay2.setTool("ratchet");
+        if (!bay2.crouched) bay2.setCrouch(true, bay2.focusCorner);
+        renderAll();
+      } else if (act === "place-jack") {
+        bay2.placeJackAt(bay2.focusCorner);
+      } else if (act === "pump-jack") {
+        bay2.pumpJack();
+      } else if (act === "lower-jack") {
+        bay2.releaseJack();
+      } else if (act === "refit-orig") {
+        bay2.refitOriginal();
+      } else if (act.startsWith("drop-")) {
+        const v = act.slice(5);
+        bay2.dropWeightAt(v === "off" ? -1 : Number(v));
+      } else if (act === "jb-probe") {
+        jboxTool = "probe";
+        renderJbox();
+      } else if (act === "jb-driver") {
+        jboxTool = "driver";
+        renderJbox();
+      } else if (act === "lead-red") {
+        activeLead = "red";
+        sfx.probeTap();
+        renderJbox();
+      } else if (act === "lead-black") {
+        activeLead = "black";
+        sfx.probeTap();
+        renderJbox();
+      } else if (act === "lead-clear") {
+        redPort = blackPort = null;
+        activeLead = "red";
+        sfx.probeTap();
+        renderJbox();
+      } else if (act === "copycard" && result) {
+        navigator.clipboard?.writeText(shareCardText(result)).catch(() => {
+        });
+        copiedCard = true;
+        sfx.keyBeep("save");
+        renderClipboard();
+      }
+    });
+    app.addEventListener("pointerdown", (e) => {
+      const term = e.target.closest("[data-term]");
+      if (!term || jboxTool !== "driver") return;
+      const ch = Number(term.dataset.ch);
+      const port = Number(term.dataset.port);
+      const isLoose = !s.fixed && s.kind === "exc" && s.bad === ch && port === 0;
+      if (!isLoose) {
+        tel.wrongActions++;
+        sfx.badGuess();
+        statusHint = `Cell ${ch + 1} terminal screw is already tight.`;
+        q(".pb-hint-text").textContent = statusHint;
+        return;
+      }
+      screwTimer = setInterval(() => {
+        screwProgress = Math.min(1, screwProgress + 0.25);
+        sfx.wrench();
+        renderJbox();
+        if (screwProgress >= 1) {
+          clearInterval(screwTimer);
+          screwTimer = null;
+          if (repair(s, ch, "exc")) {
+            sfx.fixGood();
+            statusHint = `Tightened loose E+ screw on Cell ${ch + 1}! Excitation restored to 10.000 V. Now CAL 0 \u2192 SPAN \u2192 SAVE.`;
+            renderAll();
+          }
+        }
+      }, 180);
+    });
+    function stopDriver() {
+      if (screwTimer) {
+        clearInterval(screwTimer);
+        screwTimer = null;
+      }
+    }
+    window.addEventListener("pointerup", stopDriver);
+    app.addEventListener("submit", (e) => {
+      const form = e.target.closest("[data-pb-form]");
+      if (!form) return;
+      e.preventDefault();
+      const kind = form.dataset.pbForm;
+      if (kind === "saveboard" && result) {
+        recordLeaderboard(form.elements.tech?.value || "TECH", result);
+        savedScore = true;
+        sfx.keyBeep("save");
+        renderClipboard();
+      } else if (kind === "loadcode") {
+        const code = normalizeCode(form.elements.code?.value || "");
+        if (!code) return;
+        loadNewCall(dispatch(code), mode, `Loaded branch call ${code}. Same fault for anyone using this code.`);
+      }
+    });
+    function onKey(e) {
+      if (e.target.tagName === "INPUT") return;
+      const k = e.key.toLowerCase();
+      if (k === "1") {
+        tool = "hand";
+        bay2.setTool("hand");
+        renderAll();
+      } else if (k === "2") {
+        tool = "jack";
+        bay2.setTool("jack");
+        renderAll();
+      } else if (k === "3") {
+        tool = "ratchet";
+        bay2.setTool("ratchet");
+        renderAll();
+      } else if (k === "c") {
+        bay2.setCrouch(!bay2.crouched, bay2.focusCorner);
+      } else if (k === "j") {
+        showJbox = !showJbox;
+        bay2.setJboxDoorOpen(showJbox);
+        renderAll();
+      } else if (k === "b") {
+        showClipboard = !showClipboard;
+        renderAll();
+      } else if (k === "escape") {
+        if (showJbox) {
+          showJbox = false;
+          bay2.setJboxDoorOpen(false);
+          renderAll();
+        } else if (showSplash) {
+          showSplash = false;
+          renderSplash();
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    let ticks = 0;
+    const liveTimer = setInterval(() => {
+      if (!app.isConnected) return;
+      ticks++;
+      if (!s.done) {
+        const sec = Math.round((Date.now() - tel.startedAt) / 1e3);
+        const cl = q(".pb-clock-tag");
+        if (cl) cl.textContent = formatClock(sec);
+      }
+      if (!dw.on) return;
+      const jitter = (Math.random() - 0.5) * 2;
+      const ratioSel = q('[data-dw="ratio"].sel');
+      if (tickDrift(s, 0.42)) {
+        if (!settling && !ratioSel) {
+          shownGross = dw.gross(s);
+          updateDigits(shownGross, true);
+        }
+      } else if (!settling && !ratioSel && !s.fixed && s.kind === "foot" && s.at === s.bad) {
+        const wob = ticks % 3 === 0 ? Math.random() < 0.5 ? -1 : 1 : 0;
+        updateDigits(dw.gross(s) + wob, wob !== 0);
+      } else if (ratioSel) {
+        const base = mv(s).reduce((a, b) => a + b, 0) / 40;
+        const digEl = q(".nema-digits");
+        if (digEl) digEl.innerHTML = renderSevenSeg(Math.max(0, base + jitter * 15e-5).toFixed(4), 6);
+      } else if (bay2.jackLift > 0.01 && !settling) {
+        shownGross = dw.gross(s);
+        updateDigits(shownGross, true);
+      }
+      if (showJbox && redPort !== null && blackPort !== null) {
+        updateMeterLive(jitter);
+      }
+    }, 340);
+    renderNemaKeypad();
+    renderAll();
+    return () => {
+      if (settleRaf) cancelAnimationFrame(settleRaf);
+      clearInterval(liveTimer);
+      stopDriver();
+      window.removeEventListener("pointerup", stopDriver);
+      window.removeEventListener("keydown", onKey);
+      bay2.dispose();
+    };
+  }
+
+  // src/floor/diagram.js
+  function diagram(host, choose) {
+    host.innerHTML = '<div class="dw-drawing"></div>';
+    const view = host.firstChild;
+    view.onclick = (e) => {
+      const i = e.target.closest("[data-position]");
+      if (i) choose(Number(i.dataset.position));
+    };
+    return {
+      dispose() {
+        view.remove();
+      },
+      paint(s, focus, stage, loose) {
+        if (focus < 0) {
+          view.innerHTML = '<div class="dw-deck">' + points.map(
+            ([a, b], i) => '<button style="left:' + (50 + a * 32) + "%;top:" + (50 + b * 32) + '%" data-position="' + i + '" class="' + (s.at === i ? "placed" : "") + '">' + names[i] + (s.at === i ? "<br>500 lb" : "") + "</button>"
+          ).join("") + "</div>";
+          return;
+        }
+        const isBad = !s.fixed && focus === s.bad;
+        const jam = isBad && s.kind === "bind";
+        const openWire = isBad && s.kind === "open";
+        const wet = isBad && s.kind === "moisture";
+        const shock = isBad && s.kind === "overload";
+        const looseFoot = isBad && s.kind === "foot";
+        const footOffset = looseFoot ? -16 : 0;
+        view.innerHTML = `<svg viewBox="0 0 480 280" role="img" aria-label="Side elevation of ${names[focus]}">
+      <rect x="10" y="244" width="460" height="6" fill="#88999e"/>
+      <g transform="translate(0 ${stage ? -34 : 0})">
+      <rect x="10" y="76" width="460" height="48" fill="#38647a" stroke="#9cbacc"/>
+      <path d="M20 92H457" stroke="#ffba34" stroke-width="9" stroke-dasharray="32 16"/>
+      ${stage === 2 ? "" : `<rect x="83" y="124" width="230" height="49" rx="6" fill="${shock ? "#d29688" : "#acbec1"}"/>
+      ${shock ? '<rect x="92" y="120" width="54" height="10" rx="2" fill="#e05245"/>' : ""}
+      <text x="110" y="155" font-family="monospace" font-size="19" fill="#132329">LC\u2013${focus + 1}</text>
+      <g transform="translate(0 ${footOffset})">
+        <path d="M132 173V228" stroke="#aebdc0" stroke-width="23"/>
+        <rect x="94" y="224" width="76" height="20" rx="5" fill="${looseFoot ? "#ff9422" : "#55636b"}"/>
+      </g>
+      ${[0, 1].map((i) => stage && loose.has("bolt" + i) ? "" : '<rect x="' + (217 + i * 49) + '" y="173" width="24" height="16" fill="#839ba6"/>').join("")}
+      ${stage && loose.has("cable") ? "" : `<path d="M313 150 Q366 190 424 124" fill="none" stroke="${openWire ? "#e05245" : wet ? "#45c4b0" : "#829293"}" stroke-width="10" ${openWire ? 'stroke-dasharray="18 10"' : ""}/>`}
+      ${wet ? '<circle cx="322" cy="150" r="13" fill="#45c4b088"/><ellipse cx="322" cy="242" rx="34" ry="5" fill="#45c4b055"/>' : ""}`}
+      </g>
+      ${jam ? '<rect x="42" y="124" width="40" height="120" fill="#bf8746"/>' : ""}
+      ${stage ? '<rect x="380" y="90" width="52" height="154" fill="#d58e1c"/>' : ""}
+      </svg>`;
+      }
+    };
+  }
 
   // src/floor/scene.js
   function bay(host, choose) {
@@ -22029,129 +25505,6 @@ header:has(+ #msg + .yard){padding:0 12px}
         });
         gl.dispose();
         gl.forceContextLoss();
-      }
-    };
-  }
-
-  // src/floor/sfx.js
-  var MUTE_KEY = "deadweight.sfx.muted.v1";
-  function createSfx() {
-    let ctx = null;
-    let muted = false;
-    try {
-      muted = localStorage.getItem(MUTE_KEY) === "1";
-    } catch {
-    }
-    function ensure() {
-      if (muted) return null;
-      try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return null;
-        if (!ctx) ctx = new AC();
-        if (ctx.state === "suspended") ctx.resume().catch(() => {
-        });
-        return ctx;
-      } catch {
-        return null;
-      }
-    }
-    function tone(freq, dur, type = "sine", vol = 0.08, endFreq = null, delay = 0) {
-      const c = ensure();
-      if (!c) return;
-      const t = c.currentTime + delay;
-      const osc = c.createOscillator();
-      const gain = c.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, t);
-      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
-      gain.gain.setValueAtTime(1e-4, t);
-      gain.gain.exponentialRampToValueAtTime(vol, t + 8e-3);
-      gain.gain.exponentialRampToValueAtTime(1e-4, t + dur);
-      osc.connect(gain).connect(c.destination);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
-    }
-    function noise(dur, vol = 0.07, cutoff = 500, delay = 0) {
-      const c = ensure();
-      if (!c) return;
-      const t = c.currentTime + delay;
-      const len = Math.max(1, Math.floor(c.sampleRate * dur));
-      const buf = c.createBuffer(1, len, c.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-      const src = c.createBufferSource();
-      src.buffer = buf;
-      const filt = c.createBiquadFilter();
-      filt.type = "lowpass";
-      filt.frequency.setValueAtTime(cutoff, t);
-      const gain = c.createGain();
-      gain.gain.setValueAtTime(vol, t);
-      gain.gain.exponentialRampToValueAtTime(1e-4, t + dur);
-      src.connect(filt).connect(gain).connect(c.destination);
-      src.start(t);
-    }
-    return {
-      get muted() {
-        return muted;
-      },
-      toggleMute() {
-        muted = !muted;
-        try {
-          localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
-        } catch {
-        }
-        return muted;
-      },
-      dropWeight() {
-        tone(118, 0.16, "triangle", 0.16, 42);
-        noise(0.14, 0.11, 340);
-        tone(340, 0.06, "sine", 0.035, 220, 0.01);
-      },
-      unloadWeight() {
-        tone(190, 0.09, "triangle", 0.07, 130);
-        noise(0.06, 0.04, 620);
-      },
-      keyBeep(kind = "normal") {
-        if (kind === "save") {
-          tone(880, 0.07, "square", 0.045);
-          tone(1320, 0.11, "square", 0.045, null, 0.08);
-        } else if (kind === "error") {
-          tone(220, 0.14, "sawtooth", 0.05, 165);
-        } else if (kind === "pwr") {
-          tone(520, 0.08, "triangle", 0.06, 780);
-        } else {
-          tone(1040, 0.035, "square", 0.03);
-        }
-      },
-      probeTap() {
-        tone(1850, 0.022, "triangle", 0.045, 920);
-      },
-      wrench() {
-        tone(640, 0.03, "square", 0.04, 420);
-        tone(780, 0.03, "square", 0.035, 520, 0.045);
-      },
-      cableSnap() {
-        noise(0.045, 0.06, 1400);
-        tone(420, 0.04, "triangle", 0.04, 280);
-      },
-      jack(up = true) {
-        tone(up ? 130 : 195, 0.24, "sawtooth", 0.045, up ? 210 : 105);
-        noise(0.22, 0.04, 420);
-      },
-      fixGood() {
-        tone(523.25, 0.09, "triangle", 0.07);
-        tone(659.25, 0.11, "triangle", 0.07, null, 0.08);
-        tone(783.99, 0.16, "triangle", 0.075, null, 0.16);
-      },
-      verified() {
-        tone(523.25, 0.1, "triangle", 0.08);
-        tone(659.25, 0.1, "triangle", 0.08, null, 0.09);
-        tone(783.99, 0.12, "triangle", 0.08, null, 0.18);
-        tone(1046.5, 0.28, "triangle", 0.09, null, 0.28);
-      },
-      badGuess() {
-        tone(210, 0.14, "sawtooth", 0.065, 150);
-        tone(150, 0.2, "sawtooth", 0.065, 110, 0.14);
       }
     };
   }
@@ -53335,16 +56688,11 @@ ${r.guided ? `<div class=note>${["Measure SIG on each cell. One channel swings w
   // src/training/home.js
   var disposeFloor;
   var pendingFloor = null;
+  var firstBoot = true;
   function launchFloor(seed = "weekly", mode = "veteran") {
     const initial = seed === "random" ? dispatch() : dispatch(seed);
-    const intro = seed === "weekly" ? `Weekly Check-Up (${initial.code}) \xB7 Same blind call for everyone at your branch this week.` : `Dispatched ${initial.code} at ${initial.site}. Diagnose with corners, J-box, and visual check.`;
-    pendingFloor = { initial, options: { mode, intro } };
-    if (state.page === 4) {
-      render();
-      scrollTo(0, 0);
-    } else {
-      go(4);
-    }
+    pendingFloor = { initial, options: { mode, showSplash: false } };
+    go(0);
   }
   function launchFloorCode(e) {
     e?.preventDefault();
@@ -53364,11 +56712,7 @@ ${loaded ? `<path d="M125 250H569" stroke="#0f1d23" stroke-width="14"/><path d="
 ${[0, 1, 2, 3, 4, 5].map((i) => `<g transform="translate(${109 + i * 92} 311)" ${sel >= 0 ? 'style="cursor:pointer" onclick="cell(' + i + ')"' : ""}><rect width="49" height="27" rx="5" fill="${sel === i ? "#d0f56a" : "#10191e"}"/><text x="24" y="19" text-anchor="middle" fill="${sel === i ? "#10191e" : "#d9e8e6"}" font-family="monospace" font-size="16">C${i + 1}</text></g>`).join("")}</svg>`;
   }
   function go(p) {
-    if (state.page === 4 && p === 4 && !pendingFloor) return;
-    if (state.page === 4 && state.app.querySelector('.fc[data-active="true"]') && !confirm("Leave this floor scale call and discard the current readings?"))
-      return;
-    if (state.run && !confirm("Leave this call? Your unfinished work will be discarded."))
-      return;
+    if (state.page === p && !pendingFloor && p !== 0) return;
     if (state.$("msg").textContent.startsWith("C2 seated"))
       state.$("msg").textContent = "";
     state.run = null;
@@ -53380,25 +56724,40 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `<g transform="translate(${109 + i * 92} 311)" $
   function render() {
     disposeFloor?.();
     disposeFloor = null;
+    const header = document.querySelector("body > header");
     state.$("nav").innerHTML = state.tabs.map((x, i) => state.btn(x, "go(" + i + ")", i === state.page ? "on" : "")).join("");
-    state.app.className = state.page === 3 ? "yard" : "";
-    if (state.page === 4) {
-      state.app.className = "floor";
+    if (state.page === 0) {
+      if (header) header.style.display = "none";
+      state.app.className = "physical-bay";
       const launch = pendingFloor;
       pendingFloor = null;
+      const showSplash = launch ? launch.options.showSplash : firstBoot;
+      firstBoot = false;
       try {
-        disposeFloor = launch ? startFloor(state.app, launch.initial, launch.options) : startFloor(state.app);
+        disposeFloor = startPhysicalFloor(
+          state.app,
+          launch ? launch.initial : dispatch("weekly"),
+          {
+            mode: launch?.options?.mode || "veteran",
+            showSplash,
+            onOpenYard: () => go(1)
+          }
+        );
       } catch (error) {
         console.error(error);
-        state.app.innerHTML = "<article><h2>3D view unavailable</h2><p>Try Safari or Chrome with WebGL enabled, or choose Training to use the practice bench.</p></article>";
+        if (header) header.style.display = "";
+        state.app.className = "floor";
+        disposeFloor = startFloor(state.app);
       }
       return;
     }
-    if (state.page === 3) {
+    if (header) header.style.display = "";
+    if (state.page === 1) {
       let alternate = function() {
         if (!frame.isConnected) return;
-        state.app.innerHTML = "<article><h2>3D yard needs WebGL</h2><p>Open this link in Safari, Chrome, Edge or Firefox with graphics enabled. You can also test the floor scale or use the bench here.</p>" + state.btn("Floor scale call", "go(4)", "go") + " " + state.btn("Practice bench", "go(0)") + "</article>";
+        state.app.innerHTML = "<article><h2>3D yard needs WebGL</h2><p>Open this link in Safari, Chrome, Edge or Firefox with graphics enabled.</p>" + state.btn("Physical Bay", "go(0)", "go") + "</article>";
       };
+      state.app.className = "yard";
       state.app.innerHTML = '<iframe title="Cypress Feed 3D yard" allow="fullscreen"></iframe>';
       const frame = state.app.firstChild;
       frame.addEventListener("load", () => {
@@ -53410,26 +56769,26 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `<g transform="translate(${109 + i * 92} 311)" $
       frame.srcdoc = yard_default;
       return;
     }
-    state.app.innerHTML = state.run ? bench() : state.report ? review(state.report) : state.page === 0 ? home() : board(state.page === 2);
+    if (state.page === 2) {
+      state.app.className = "floor";
+      disposeFloor = startFloor(state.app);
+      return;
+    }
+    state.app.className = "";
+    state.app.innerHTML = state.run ? bench() : state.report ? review(state.report) : state.page === 3 ? home() : board(false);
     tick();
   }
   function home() {
     const wk = isoWeekCode();
     const rows = loadLeaderboard().slice(0, 5);
-    return `<section class=hero><div class=pad><small class=tag>Cypress Feed &nbsp; / &nbsp; Inbound 02</small><h1>Industrial scale service</h1><p>\u201CEver since the storm, the empty scale won\u2019t settle. Our check truck weighs 48,000 lb.\u201D<br><br>Walk the truck scale, inspect the load cells and trace the fault. Or run a blind floor-scale check-up across 8 real-world faults.</p><p class="dw-touch">On a phone, start with Floor scale. Turn sideways for the truck yard.</p><div class="field-actions">${state.btn("Enter 3D yard \u2192", "go(3)", "go")} ${state.btn("Floor scale call", "go(4)")} ${state.btn("Practice a lift", "practiceLift()")}${state.btn("Start blind call", "start(0,false)")}</div></div>${yardArt()}</section>
-  <section class="checkup-banner">
+    return `<section class="checkup-banner">
     <div class="checkup-main">
-      <small class="tag amber-tag">WEEKLY TECH CHECK-UP &nbsp; / &nbsp; ${wk.id} &nbsp; / &nbsp; CODE ${wk.code}</small>
+      <small class="tag amber-tag">PHYSICAL 3D BAY &nbsp; / &nbsp; ${wk.id} &nbsp; / &nbsp; CODE ${wk.code}</small>
       <h2>Hands-on field check-up. Zero compliance fluff.</h2>
-      <p>Every tech in the branch gets the same blind fault each week\u20148 real failure modes (weak cell, binding, open lead, washdown moisture drift, shock overload, loose foot, loose J-box E+, and span-only calibration trap) across 12 industrial bays. Diagnose cleanly, skip the parts cannon, and copy your spoiler-free scorecard to the shop chat.</p>
+      <p>Drag the 500 lb cast-iron weight across the steel deck, crouch under the frame with your LED work light, pump the hydraulic jack, spin bolts with a ratchet, and probe the wall J-box with live Fluke leads.</p>
       <div class="checkup-actions">
-        ${state.btn(`Start ${wk.label} Check-Up \u2192`, "launchFloor('weekly','veteran')", "amber-go")}
-        ${state.btn("Endless Dispatch (8 Faults)", "launchFloor('random','veteran')")}
-        ${state.btn("New Tech (Guided)", "launchFloor('weekly','rookie')")}
-        <form class="checkup-code" onsubmit="launchFloorCode(event)">
-          <input id="dw-home-code" maxlength="12" placeholder="Code: ${wk.code}" />
-          <button type="submit">Load Code</button>
-        </form>
+        ${state.btn("Open Physical 3D Bay \u2192", "go(0)", "amber-go")}
+        ${state.btn("Enter 3D Truck Yard", "go(1)")}
       </div>
     </div>
     <div class="checkup-board">
@@ -53439,7 +56798,7 @@ ${[0, 1, 2, 3, 4, 5].map((i) => `<g transform="translate(${109 + i * 92} 311)" $
     ).join("") : `<p class="board-empty">No runs logged yet. Complete ${wk.label} Check-Up to set the branch benchmark.</p>`}
     </div>
   </section>
-  <div class=row><h2>Practice bench</h2>${state.btn("My assignments \xB7 " + due().filter((x) => !x.result).length, "go(1)")}</div><div class=cards>${state.names.map((x, i) => `<article><small class=tag>0${i + 1} / ${["Electrical", "Calibration", "Communications"][i]}</small><h2>${x}</h2><p>${state.desc[i]}</p><div>${state.btn("Guided", "start(" + i + ",true)")} ${state.btn("Blind", "start(" + i + ",false)")}</div></article>`).join("")}</div><p>Training simulation \xB7 For recorded challenges, open Assignments. Records stay in this browser unless exported.</p>`;
+  <div class=row><h2>Practice bench</h2>${state.btn("My assignments \xB7 " + due().filter((x) => !x.result).length, "go(4)")}</div><div class=cards>${state.names.map((x, i) => `<article><small class=tag>0${i + 1} / ${["Electrical", "Calibration", "Communications"][i]}</small><h2>${x}</h2><p>${state.desc[i]}</p><div>${state.btn("Guided", "start(" + i + ",true)")} ${state.btn("Blind", "start(" + i + ",false)")}</div></article>`).join("")}</div>`;
   }
 
   // src/training/bench.js
