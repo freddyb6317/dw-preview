@@ -23391,24 +23391,24 @@ header:has(+ #msg + .yard){padding:0 12px}
       });
     }
     const jackGrp = new Group();
-    jackGrp.visible = false;
+    jackGrp.position.set(-1.72, 0, 0.18);
     scene.add(jackGrp);
-    tag(addMesh(new RoundedBoxGeometry(0.16, 0.025, 0.18, 2, 4e-3), darkSteelMat, 0, 0.0125, 0, jackGrp), "jack");
-    tag(addMesh(new CylinderGeometry(0.056, 0.06, 0.125, 20), jackRedMat, 0, 0.085, 0, jackGrp), "jack");
+    tag(addMesh(new RoundedBoxGeometry(0.16, 0.025, 0.18, 2, 4e-3), darkSteelMat, 0, 0.0125, 0, jackGrp), "jack-body");
+    tag(addMesh(new CylinderGeometry(0.056, 0.06, 0.125, 20), jackRedMat, 0, 0.085, 0, jackGrp), "jack-body");
     const jackRam = new Group();
     jackGrp.add(jackRam);
-    tag(addMesh(new CylinderGeometry(0.024, 0.024, 0.12, 16), chromeMat, 0, 0.115, 0, jackRam), "jack");
-    tag(addMesh(new CylinderGeometry(0.042, 0.034, 0.018, 12), darkSteelMat, 0, 0.175, 0, jackRam), "jack");
+    tag(addMesh(new CylinderGeometry(0.024, 0.024, 0.12, 16), chromeMat, 0, 0.115, 0, jackRam), "jack-body");
+    tag(addMesh(new CylinderGeometry(0.042, 0.034, 0.018, 12), darkSteelMat, 0, 0.175, 0, jackRam), "jack-body");
     const jackHandlePivot = new Group();
     jackHandlePivot.position.set(0, 0.052, 0.065);
     jackGrp.add(jackHandlePivot);
     tag(
       addMesh(new CylinderGeometry(0.01, 0.01, 0.42, 10), chromeMat, 0, 0, 0.21, jackHandlePivot),
-      "jack"
+      "jack-handle"
     ).rotation.x = Math.PI / 2;
     tag(
       addMesh(new CylinderGeometry(0.015, 0.015, 0.12, 10), rubberMat, 0, 0, 0.37, jackHandlePivot),
-      "jack"
+      "jack-handle"
     ).rotation.x = Math.PI / 2;
     tag(addMesh(new CylinderGeometry(0.016, 0.016, 0.022, 8), brassMat, 0.065, 0.04, 0.05, jackGrp), "jack-release").rotation.z = Math.PI / 2;
     const standGrp = new Group();
@@ -23454,6 +23454,8 @@ header:has(+ #msg + .yard){padding:0 12px}
     let draggingWeight = false;
     let deckBounce = 0;
     let deckBounceVel = 0;
+    const jackPos = new Vector3(-1.72, 0, 0.18);
+    let draggingJack = false;
     let jackCorner = -1;
     let jackLift = 0;
     let jackTarget = 0;
@@ -23461,6 +23463,26 @@ header:has(+ #msg + .yard){padding:0 12px}
     let pumpAnim = 0;
     let holdingAction = null;
     let ratchetTickAcc = 0;
+    const floorDragPlane = new Plane(new Vector3(0, 1, 0), 0);
+    function detectJackPlacement() {
+      const x = jackPos.x, z = jackPos.z;
+      const onPerimeter = Math.abs(x) <= 1.08 && Math.abs(z) <= 1.08 && (Math.abs(x) >= 0.32 || Math.abs(z) >= 0.32);
+      if (!onPerimeter) return { status: "free", corner: -1 };
+      let best = -1, bestDist = 99;
+      for (let i = 0; i < 4; i++) {
+        const [a, b] = points[i];
+        const cellX = a * 0.72, cellZ = b * 0.8;
+        const dCell = Math.hypot(x - cellX, z - cellZ);
+        if (dCell < 0.2) return { status: "on-cell", corner: i };
+        const dCorner = Math.hypot(x - a * 0.78, z - b * 0.78);
+        if (dCorner < bestDist) {
+          bestDist = dCorner;
+          best = i;
+        }
+      }
+      if (best >= 0 && bestDist < 0.78) return { status: "valid", corner: best };
+      return { status: "free", corner: -1 };
+    }
     let camAnim = null;
     const raycaster = new Raycaster();
     const pointer = new Vector2();
@@ -23493,65 +23515,64 @@ header:has(+ #msg + .yard){padding:0 12px}
       }
       callbacks.onStateChange?.();
     }
-    function placeJackAt(corner) {
+    function pumpJack() {
       if (!simState) return;
-      if (simState.at !== -1 || simState.livePos) {
-        callbacks.onHint?.("Move the 500 lb weight off the deck before jacking the frame.");
+      const placement = detectJackPlacement();
+      if (placement.status === "on-cell") {
+        callbacks.onHint?.(`Careful\u2014jack is right under Load Cell C${placement.corner + 1}! Drag it slightly sideways onto the steel frame rail.`);
         return;
       }
-      jackCorner = corner;
-      jackLowering = false;
-      jackTarget = 0.04;
-      const [a, b] = points[corner];
-      jackGrp.position.set(a * 0.42, 0, b * 0.94);
-      jackGrp.rotation.y = b > 0 ? 0 : Math.PI;
-      jackGrp.visible = true;
-      standGrp.position.set(a * 0.92, 0, b * 0.44);
-      if (!crouched) setCrouch(true, corner);
-      callbacks.onHint?.("Pump the red hydraulic jack handle (click 4\xD7) to physically lift the steel corner.");
-      callbacks.onStateChange?.();
-    }
-    function pumpJack() {
-      if (jackCorner < 0 || !simState) return;
-      if (simState.at !== -1 || simState.livePos) {
-        callbacks.onHint?.("Unload the 500 lb weight first!");
+      if (placement.status === "valid" && (simState.at !== -1 || simState.livePos)) {
+        callbacks.onHint?.("Move the 500 lb test weight off the deck before jacking up the steel frame.");
         return;
       }
       pumpAnim = 1;
       jackLowering = false;
       jackTarget = Math.min(1, jackTarget + 0.25);
       callbacks.onSfx?.("jackUp");
-      if (jackTarget >= 0.98) {
-        callbacks.onHint?.("Corner jacked & safety stand locked! Use Ratchet on bolts/foot or Hands on debris/cable.");
+      if (placement.status === "valid") {
+        jackCorner = placement.corner;
+        const [a, b] = points[jackCorner];
+        standGrp.position.set(a * 0.92, 0, b * 0.44);
+        if (jackTarget >= 0.98) {
+          callbacks.onHint?.(`C${jackCorner + 1} steel corner jacked & safety stand locked! Use Ratchet/Hands under the deck.`);
+        } else {
+          callbacks.onHint?.(`Jacking C${jackCorner + 1} corner frame\u2026 ${Math.round(jackTarget * 100)}% lifted.`);
+        }
       } else {
-        callbacks.onHint?.(`Pumping hydraulic jack\u2026 ${Math.round(jackTarget * 100)}% lifted.`);
+        jackCorner = -1;
+        callbacks.onHint?.("Ram extending into open air\u2014release the brass valve and drag the red bottle jack under a corner steel rail first.");
       }
       callbacks.onStateChange?.();
     }
     function releaseJack() {
-      if (jackCorner < 0) return;
-      const ca = cellAssemblies[jackCorner];
-      if (ca.removed) {
-        callbacks.onHint?.("Load cell is still out! Slide the replacement or original cell back in before lowering.");
-        return;
-      }
-      if (ca.bolts.some((b) => b.progress > 0.15)) {
-        callbacks.onHint?.("Torque both mounting bolts tight with the Ratchet before lowering the deck!");
-        return;
-      }
-      if (ca.cablePull > 0.2) {
-        callbacks.onHint?.("Reconnect the load cell cable before lowering the deck!");
-        return;
+      if (jackCorner >= 0) {
+        const ca = cellAssemblies[jackCorner];
+        if (ca.removed) {
+          callbacks.onHint?.("Load cell is still out! Slide the replacement or original cell back in before lowering.");
+          return;
+        }
+        if (ca.bolts.some((b) => b.progress > 0.15)) {
+          callbacks.onHint?.("Torque both mounting bolts tight with the Ratchet before lowering the deck!");
+          return;
+        }
+        if (ca.cablePull > 0.2) {
+          callbacks.onHint?.("Reconnect the load cell cable before lowering the deck!");
+          return;
+        }
+        if (ca.replacedWithNew) {
+          callbacks.onPhysicalRepair?.(jackCorner, "cell");
+          ca.replacedWithNew = false;
+        } else {
+          callbacks.onHint?.("Brass release valve opened \u2014 lowering steel platform.");
+        }
+      } else {
+        callbacks.onHint?.("Hydraulic ram retracted \u2014 grab the red jack body to drag it anywhere.");
       }
       jackLowering = true;
       jackTarget = 0;
       callbacks.onSfx?.("jackDown");
-      if (ca.replacedWithNew) {
-        callbacks.onPhysicalRepair?.(jackCorner, "cell");
-        ca.replacedWithNew = false;
-      } else {
-        callbacks.onHint?.("Release valve opened \u2014 lowering steel platform onto load cell.");
-      }
+      callbacks.onStateChange?.();
     }
     function syncFaultVisuals(s) {
       simState = s;
@@ -23583,9 +23604,13 @@ header:has(+ #msg + .yard){padding:0 12px}
     function resetPhysicalState(s) {
       jackCorner = -1;
       jackLift = 0;
-      jackLowering = true;
+      jackLowering = false;
       jackTarget = 0;
-      jackGrp.visible = false;
+      draggingJack = false;
+      jackPos.set(-1.72, 0, 0.18);
+      jackGrp.position.copy(jackPos);
+      jackGrp.rotation.y = 0;
+      jackGrp.visible = true;
       standGrp.visible = false;
       ratchetGrp.visible = false;
       holdingAction = null;
@@ -23654,7 +23679,17 @@ header:has(+ #msg + .yard){padding:0 12px}
         callbacks.onHint?.("Drag the 500 lb weight across the steel deck \u2014 watch the live 7-segment indicator shift!");
         return;
       }
-      if (info.kind === "jack") {
+      if (info.kind === "jack-body") {
+        if (jackLift > 0.08) {
+          callbacks.onHint?.("Jack is under hydraulic load \u2014 click the brass release valve to retract it before dragging.");
+          return;
+        }
+        draggingJack = true;
+        controls.enabled = false;
+        callbacks.onHint?.("Drag the red hydraulic bottle jack under any corner steel frame rail, then click the chrome handle to pump.");
+        return;
+      }
+      if (info.kind === "jack-handle") {
         pumpJack();
         return;
       }
@@ -23733,11 +23768,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         const i = info.corner;
         const ca = cellAssemblies[i];
         if (jackCorner !== i || jackLift < 0.75) {
-          if (activeTool === "jack") {
-            placeJackAt(i);
-          } else {
-            callbacks.onHint?.(`C${i + 1} shear-beam cell. Switch to [2] Bottle Jack to lift this corner for service.`);
-          }
+          callbacks.onHint?.(`C${i + 1} shear-beam cell. Drag the red bottle jack from the mat under this corner frame and pump it to service.`);
           return;
         }
         if (ca.cablePull < 0.85 || ca.bolts.some((b) => b.progress < 0.85)) {
@@ -23774,6 +23805,23 @@ header:has(+ #msg + .yard){padding:0 12px}
           workLight.target.position.lerp(aimPt, 0.35);
         }
       }
+      if (draggingJack && simState) {
+        const pt = new Vector3();
+        if (raycaster.ray.intersectPlane(floorDragPlane, pt)) {
+          jackPos.x = Math.max(-2.15, Math.min(1.65, pt.x));
+          jackPos.z = Math.max(-1.65, Math.min(1.65, pt.z));
+          jackGrp.position.copy(jackPos);
+          jackGrp.rotation.y = Math.atan2(jackPos.x, jackPos.z);
+          const pl = detectJackPlacement();
+          if (pl.status === "valid") {
+            callbacks.onHint?.(`Under C${pl.corner + 1} steel frame rail \u2014 release to set, then click chrome handle to pump!`);
+          } else if (pl.status === "on-cell") {
+            callbacks.onHint?.(`Right over Load Cell C${pl.corner + 1}! Slide slightly sideways onto the steel frame rail.`);
+          } else {
+            callbacks.onHint?.("Slide the bottle jack under a corner steel frame edge.");
+          }
+        }
+      }
       if (draggingWeight && simState) {
         const pt = new Vector3();
         if (raycaster.ray.intersectPlane(dragPlane, pt)) {
@@ -23793,6 +23841,12 @@ header:has(+ #msg + .yard){padding:0 12px}
       }
     });
     function endPointer() {
+      if (draggingJack) {
+        draggingJack = false;
+        controls.enabled = true;
+        callbacks.onSfx?.("unload");
+        callbacks.onStateChange?.();
+      }
       if (draggingWeight && simState) {
         draggingWeight = false;
         controls.enabled = true;
@@ -23859,18 +23913,18 @@ header:has(+ #msg + .yard){padding:0 12px}
       deckBounceVel += -deckBounce * 180 * dt;
       deckBounceVel *= Math.pow(0.02, dt);
       deckBounce += deckBounceVel * dt;
+      jackLift = MathUtils.lerp(jackLift, jackTarget, Math.min(1, dt * 8));
+      if (Math.abs(jackLift - jackTarget) < 2e-3) jackLift = jackTarget;
+      jackRam.position.y = jackLift * 0.078;
+      if (pumpAnim > 0) {
+        pumpAnim = Math.max(0, pumpAnim - dt * 4.5);
+        jackHandlePivot.rotation.x = Math.sin(pumpAnim * Math.PI) * 0.52;
+      } else {
+        jackHandlePivot.rotation.x = 0;
+      }
       if (jackCorner >= 0 && simState) {
-        jackLift = MathUtils.lerp(jackLift, jackTarget, Math.min(1, dt * 8));
-        if (Math.abs(jackLift - jackTarget) < 2e-3) jackLift = jackTarget;
         setJackLift(simState, jackCorner, jackLift);
-        jackRam.position.y = jackLift * 0.078;
         standGrp.visible = jackLift >= 0.82;
-        if (pumpAnim > 0) {
-          pumpAnim = Math.max(0, pumpAnim - dt * 4.5);
-          jackHandlePivot.rotation.x = Math.sin(pumpAnim * Math.PI) * 0.52;
-        } else {
-          jackHandlePivot.rotation.x = 0;
-        }
         const [a, b] = points[jackCorner];
         deckPivot.position.y = jackLift * 0.085 + deckBounce;
         deckPivot.rotation.z = -a * jackLift * 0.042;
@@ -23878,14 +23932,17 @@ header:has(+ #msg + .yard){padding:0 12px}
         if (jackLowering && jackTarget === 0 && jackLift < 0.01) {
           jackCorner = -1;
           jackLowering = false;
-          jackGrp.visible = false;
           standGrp.visible = false;
           setJackLift(simState, -1, 0);
           callbacks.onStateChange?.();
         }
       } else {
+        standGrp.visible = false;
         deckPivot.position.y = deckBounce;
         deckPivot.rotation.set(0, 0, 0);
+        if (jackLowering && jackTarget === 0 && jackLift < 0.01) {
+          jackLowering = false;
+        }
       }
       if (holdingAction && simState) {
         const i = holdingAction.corner;
@@ -24007,12 +24064,16 @@ header:has(+ #msg + .yard){padding:0 12px}
       setCrouch,
       setTool(t) {
         activeTool = t;
-        if (t === "jack") placeJackAt(focusCorner);
+        if (t === "jack") {
+          callbacks.onHint?.("Grab & drag the red hydraulic bottle jack from the staging mat under any corner steel rail, then click its chrome handle to pump.");
+        }
       },
-      placeJackAt,
       pumpJack,
       releaseJack,
       dropWeightAt,
+      get jackStatus() {
+        return detectJackPlacement();
+      },
       get crouched() {
         return crouched;
       },
@@ -24695,6 +24756,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       const sub = q(".belt-sub");
       if (bay2.crouched) {
         const jc = bay2.jackCorner;
+        const jstat = bay2.jackStatus;
         const lifted = bay2.jackLift >= 0.8;
         const ca = jc >= 0 ? bay2.getCellState(jc) : null;
         sub.innerHTML = `
@@ -24703,9 +24765,9 @@ header:has(+ #msg + .yard){padding:0 12px}
           (i) => `<button data-pb="crawl-${i}" class="${bay2.focusCorner === i ? "active" : ""}">C${i + 1}</button>`
         ).join("")}
         <span class="sub-sep">|</span>
-        ${jc === bay2.focusCorner ? `<button data-pb="pump-jack" class="pb-amber-btn">Pump Jack (${Math.round(bay2.jackLift * 100)}%)</button>
+        ${jstat.status === "valid" || bay2.jackLift > 0.05 ? `<button data-pb="pump-jack" class="pb-amber-btn">Pump Jack (${Math.round(bay2.jackLift * 100)}%)</button>
                <button data-pb="lower-jack">Release Valve</button>
-               ${ca?.removed ? `<button data-pb="refit-orig">Refit Original</button>` : ""}` : `<button data-pb="place-jack">Place Bottle Jack at C${bay2.focusCorner + 1}</button>`}
+               ${ca?.removed ? `<button data-pb="refit-orig">Refit Original</button>` : ""}` : `<span class="sub-tip">Drag the red bottle jack under a corner steel rail, then click its chrome handle to pump.</span>`}
         ${lifted ? `<span class="sub-tip">Hold directly on Bolts / Cable / Debris / Foot in 3D!</span>` : ""}
       `;
       } else {
@@ -24855,8 +24917,6 @@ header:has(+ #msg + .yard){padding:0 12px}
         bay2.setTool("ratchet");
         if (!bay2.crouched) bay2.setCrouch(true, bay2.focusCorner);
         renderAll();
-      } else if (act === "place-jack") {
-        bay2.placeJackAt(bay2.focusCorner);
       } else if (act === "pump-jack") {
         bay2.pumpJack();
       } else if (act === "lower-jack") {
