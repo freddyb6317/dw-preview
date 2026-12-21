@@ -22157,7 +22157,7 @@ header:has(+ #msg + .yard){padding:0 12px}
   }
 
   // src/floor/floor.css
-  var floor_default = 'main.floor {\n  max-width: 1600px;\n  width: 100%;\n  margin: 0 auto;\n}\n.fc {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) 326px;\n  background: #11191b;\n}\n.fc-head {\n  grid-column: 1/-1;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 13px 3%;\n  background: #1c272b;\n  border-bottom: 1px solid #495251;\n}\n.fc-head-copy {\n  min-width: 0;\n}\n.fc-head-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  flex-shrink: 0;\n}\n.fc-pill {\n  font: 700 12px monospace;\n  padding: 6px 9px;\n  border-radius: 6px;\n  background: #101719;\n  border: 1px solid #3c4b4e;\n  color: #ffcc71;\n  letter-spacing: 0.04em;\n  white-space: nowrap;\n}\n.fc-code-pill {\n  color: #d0f56a;\n  border-color: #4a6332;\n}\n.fc-head small,\n.fc-pass small,\n.fc-coach small {\n  color: #d0f56a;\n}\n.fc button {\n  padding: 9px 12px;\n  font-size: 13px;\n  white-space: nowrap;\n}\n.fc button.fc-mini {\n  padding: 7px 9px;\n  font-size: 12px;\n}\n.fc button.fc-accent-btn {\n  border-color: #ff9422;\n  color: #ffbe55;\n}\n.fc button.active,\n.fc button[data-f="inspect"],\n.fc button[data-f="replace"] {\n  background: #d0f56a;\n  color: #142007;\n  border-color: transparent;\n}\n.fc-stage {\n  height: max(370px, calc(100dvh - 274px));\n  position: relative;\n  isolation: isolate;\n}\n.fc-scene {\n  position: absolute;\n  inset: 0;\n  overflow: hidden;\n}\n.fc-scene canvas {\n  display: block;\n  cursor: crosshair;\n}\n.fc-readout,\n.fc-label {\n  position: absolute;\n  top: 16px;\n  background: #11191bed;\n  padding: 9px 15px;\n  border-radius: 7px;\n  pointer-events: none;\n}\n.fc-readout {\n  right: 16px;\n  font: 700 36px monospace;\n  text-align: right;\n  min-width: 125px;\n  border: 2px solid #536266;\n  box-shadow: 0 4px 16px #0005;\n}\n.fc-readout small,\n.fc-meter small {\n  display: block;\n  color: #a8b5b8;\n  font-size: 10px;\n}\n.fc-readout output {\n  color: #99ffbd;\n  text-shadow: 0 0 13px #51ff8990;\n}\n.fc-label {\n  left: 16px;\n  font: 600 12px monospace;\n  color: #ffcc71;\n  text-transform: uppercase;\n}\n.fc-tools,\n.fc-tabs,\n.fc-cal,\n.fc-probes,\n.fc-jbox-row,\n.fc-share-row {\n  display: flex;\n  gap: 6px;\n  align-items: center;\n  flex-wrap: wrap;\n}\n.fc-tools {\n  justify-content: center;\n  padding: 14px 6px 8px;\n}\n.fc-tools small {\n  margin-right: 6px;\n}\n.fc-tip {\n  text-align: center;\n  color: #ebd6a3;\n  font-size: 14px;\n  padding: 4px 12px 15px;\n}\n.fc-panel {\n  padding: 12px 13px;\n  background: #182225;\n  border-left: 1px solid #354347;\n}\n.fc-panel p {\n  color: #bcc8c7;\n  font-size: 13px;\n  line-height: 1.5;\n  margin: 10px 0 4px;\n}\n.fc-tabs button,\n.fc-cal button,\n.fc-probes button,\n.fc-jbox-row button,\n.fc-share-row button {\n  flex: 1;\n}\n.fc-coach {\n  margin-top: 10px;\n  padding: 10px 11px;\n  border-radius: 7px;\n  background: #232a1d;\n  border: 1px solid #5d7438;\n  font-size: 12.5px;\n  color: #eef5dc;\n  line-height: 1.45;\n}\n.fc-coach small {\n  display: block;\n  font-size: 10px;\n  margin-bottom: 3px;\n}\n.fc-log,\n.fc-box {\n  margin-top: 10px;\n}\n.fc-log > div {\n  display: grid;\n  grid-template-columns: 1fr 1fr 1fr;\n  align-items: center;\n  text-align: right;\n  padding: 8px 6px;\n  border-bottom: 1px solid #3b4849;\n  font: 16px monospace;\n}\n.fc-log > div > :first-child {\n  text-align: left;\n}\n.fc-log small {\n  font-size: 10px;\n}\n.fc-log .current {\n  color: #d0f56a;\n  background: #253433;\n}\n.fc-meter {\n  padding: 12px;\n  background: #202919;\n  border: 8px solid #d59624;\n  border-radius: 14px;\n  margin: 12px 0;\n  text-align: right;\n}\n.fc-meter output {\n  font: 700 26px monospace;\n  color: #def3bc;\n}\n.fc-box {\n  background: #10191b;\n  padding: 8px;\n  border-radius: 6px;\n}\n.fc-box > div {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  margin: 6px 0;\n}\n.fc-box b {\n  width: 32px;\n  text-align: center;\n  font: 14px monospace;\n}\n.fc-box button {\n  flex: 1;\n  padding: 6px 0;\n  background: #344647;\n  font: 13px monospace;\n}\n.fc-box span {\n  display: block;\n  height: 18px;\n  width: 18px;\n  border-radius: 50%;\n  margin: 0 auto 4px;\n  background: linear-gradient(135deg, #aaa 44%, #333 45% 55%, #ccc 56%);\n  border: 2px solid #89908b;\n}\n.fc-box .loose-screw {\n  transform: rotate(38deg) translateY(-1px);\n  border-color: #ff9422;\n  box-shadow: 0 0 8px #ff942299;\n}\n.fc-box .red {\n  background: #f04e38;\n  border: 3px solid #ff9687;\n}\n.fc-box .black {\n  background: #080c10;\n  border: 3px solid white;\n}\n.fc-jbox-fix {\n  margin-top: 10px;\n  padding: 8px;\n  border-radius: 6px;\n  background: #131c1e;\n  border: 1px solid #2e3d40;\n}\n.fc-jbox-fix small {\n  display: block;\n  font-size: 10px;\n  margin-bottom: 6px;\n  color: #ffbe55;\n}\n.fc-code-form,\n.fc-save-form {\n  display: flex;\n  gap: 6px;\n  margin-top: 10px;\n}\n.fc-code-form input,\n.fc-save-form input {\n  flex: 1;\n  min-width: 0;\n  padding: 7px 9px;\n  font: 600 12px monospace;\n  background: #101719;\n  border: 1px solid #3c4b4e;\n  border-radius: 6px;\n  color: #f0f4ef;\n}\n.fc-pass {\n  padding: 13px;\n  background: #1d2d25;\n  border: 1px solid #4d7a5a;\n  border-radius: 8px;\n  margin: 12px 0;\n  font-size: 12.5px;\n}\n.fc-grade-row {\n  display: flex;\n  gap: 11px;\n  align-items: center;\n}\n.fc-grade-badge {\n  width: 48px;\n  height: 48px;\n  border-radius: 10px;\n  display: grid;\n  place-items: center;\n  font: 900 28px monospace;\n  flex-shrink: 0;\n  background: #ff9422;\n  color: #131619;\n}\n.fc-grade-badge.rank-S {\n  background: linear-gradient(135deg, #ffbe55, #ff9422);\n  box-shadow: 0 0 16px #ff942266;\n}\n.fc-grade-badge.rank-A {\n  background: #d0f56a;\n  color: #142007;\n}\n.fc-grade-badge.rank-B {\n  background: #5c8bb8;\n  color: #fff;\n}\n.fc-grade-badge.rank-C {\n  background: #e05245;\n  color: #fff;\n}\n.fc-pass h2 {\n  font-size: 16px;\n  margin: 2px 0;\n}\n.fc-stats-line {\n  font: 600 11.5px monospace;\n  color: #ffcc71;\n}\n.fc-root-cause {\n  margin: 10px 0 6px;\n  padding: 7px 9px;\n  background: #121d18;\n  border-radius: 5px;\n  color: #e4f0e8;\n}\n.fc-breakdown {\n  margin: 0 0 10px;\n  padding-left: 16px;\n  color: #cfe0d6;\n  line-height: 1.5;\n}\n.fc-saved-msg {\n  margin-top: 8px;\n  font: 700 12px monospace;\n  color: #d0f56a;\n}\n.fc-mini-board {\n  margin-top: 10px;\n  padding-top: 8px;\n  border-top: 1px solid #344d3e;\n  font: 12px monospace;\n}\n.fc-mini-board > div {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 3px 0;\n}\n.dw-shell {\n  position: relative;\n  padding: 8px;\n  border-radius: 16px;\n  background: linear-gradient(\n    130deg,\n    #757d83,\n    #f2f2ea 23%,\n    #85898b 51%,\n    #d3d5d6 73%,\n    #767e80\n  );\n  box-shadow:\n    inset 1px 1px #fafafa,\n    0 3px #666b6b,\n    0 5px 8px #0007;\n  margin-bottom: 12px;\n}\n.dw-bezel {\n  border-radius: 10px;\n  padding: 8px 9px 10px;\n  background: #202427;\n  border: 2px solid #121518;\n  box-shadow: inset 0 0 0 1px #54595b;\n}\n.dw-brand,\n.dw-glass,\n.dw-keys {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n}\n.dw-brand {\n  font: 700 10px Arial;\n  letter-spacing: 0.09em;\n  color: #e0e6ea;\n  padding: 0 2px 5px;\n}\n.dw-glass {\n  height: 57px;\n  color: #81ffae;\n  background: linear-gradient(#07120f, #111d18);\n  border: 3px solid #080e0d;\n  border-radius: 5px;\n  box-shadow:\n    0 1px 1px #878a89,\n    inset 0 1px 6px black;\n  padding: 0 7px;\n  font: 700 10px monospace;\n}\n.dw-glass.off {\n  color: #75867f;\n}\n.dw-stable {\n  color: #7ef7a5;\n  font-size: 9px;\n}\n.dw-drift {\n  color: #ff9422;\n  font-size: 9px;\n  animation: dw-blink 0.9s steps(2, start) infinite;\n}\n@keyframes dw-blink {\n  to {\n    opacity: 0.35;\n  }\n}\n.dw-glass output {\n  font: 700 31px monospace;\n  letter-spacing: 0.025em;\n  flex: 1;\n  text-align: right;\n  text-shadow: 0 0 9px #31d47985;\n}\n.dw-keys {\n  margin-top: 8px;\n  align-items: stretch;\n}\n.dw-keys > div {\n  display: grid;\n  grid-template-columns: repeat(2, 1fr);\n  padding: 3px;\n  gap: 3px;\n  background: #0e1317;\n  border-radius: 5px;\n  flex: 1;\n}\n.dw-keys .dw-num {\n  grid-template-columns: repeat(3, 1fr);\n  flex: 1.14;\n}\n.fc .dw-keys button {\n  font: 700 10px Arial;\n  letter-spacing: -0.015em;\n  background: linear-gradient(#25435a, #112736);\n  border: 1px solid #4b6d89;\n  color: #fff;\n  padding: 0;\n  border-radius: 4px;\n  box-shadow: 0 1px 1px black;\n}\n.fc .dw-num button {\n  background: linear-gradient(#f9faf7, #a9b1b6);\n  color: #171f23;\n  font: 800 12px monospace;\n  height: 22px;\n  border-radius: 45%;\n  border-color: #b6bcbf;\n}\n.fc .dw-keys button[data-f="dw-pwr"] {\n  background: #862f23;\n  border-color: #ad5849;\n}\n.fc .dw-keys button[data-f="dw-temp"] {\n  background: #185438;\n  border-color: #398561;\n}\n.dw-keys button:hover,\n.dw-keys button.sel,\n.dw-keys button:focus-visible {\n  outline: 1px solid #f8cf67;\n  filter: brightness(1.3);\n}\n.fc-feedback:not(:empty) {\n  padding: 0 2px 10px;\n  font-size: 13px;\n  color: #fad280;\n}\n@media (min-width: 851px) {\n  .fc-readout {\n    display: none;\n  }\n  .fc-left {\n    position: sticky;\n    top: 0;\n    align-self: start;\n  }\n}\n@media (max-width: 850px) {\n  .fc {\n    grid-template-columns: 100%;\n  }\n  .fc-stage {\n    height: clamp(265px, 40vh, 390px);\n  }\n  .fc-head {\n    font-size: 13px;\n    padding: 8px 10px;\n    flex-direction: column;\n    align-items: stretch;\n  }\n  .fc-head-actions {\n    justify-content: flex-start;\n  }\n  .fc-readout {\n    right: 8px;\n    top: 8px;\n    font-size: 20px;\n    min-width: 84px;\n    padding: 5px 8px;\n  }\n  .fc-label {\n    top: 8px;\n    left: 8px;\n    font-size: 10px;\n    padding: 7px;\n    max-width: 62%;\n  }\n  .fc-tools {\n    padding: 9px 5px 3px;\n    gap: 4px;\n  }\n  .fc-tools button {\n    min-height: 38px;\n    padding: 7px 9px;\n  }\n  .fc-tip {\n    padding: 5px 12px;\n    font-size: 13px;\n  }\n  .fc-panel {\n    width: 100%;\n    max-width: 520px;\n    margin: auto;\n    padding: 5px 12px 12px;\n  }\n  .fc .dw-num button {\n    height: 32px;\n    font-size: 15px;\n  }\n  .fc .dw-fn button {\n    font-size: 11px;\n  }\n  .fc-tabs button,\n  .fc-probes button {\n    min-height: 40px;\n  }\n  .fc .dw-keys button {\n    touch-action: manipulation;\n  }\n  .fc-tools small {\n    display: none;\n  }\n}\n.dw-drawing {\n  height: 100%;\n  display: grid;\n  place-items: center;\n  background-color: #152830;\n  background-image:\n    linear-gradient(#ffffff09 1px, transparent 1px),\n    linear-gradient(90deg, #ffffff09 1px, transparent 1px);\n  background-size: 22px 22px;\n}\n.dw-drawing svg {\n  width: min(100%, 720px);\n}\n.dw-deck {\n  width: min(78%, 340px, 36vh);\n  aspect-ratio: 1;\n  position: relative;\n  background: #305364;\n  border: 5px solid #7f969c;\n  box-shadow:\n    0 10px #1c3a46,\n    0 15px 20px #0007;\n}\n.fc .dw-deck button {\n  position: absolute;\n  transform: translate(-50%, -50%);\n  border: 1px solid #d0dadb;\n  min-width: 46px;\n  min-height: 43px;\n}\n.fc .dw-deck button.placed {\n  background: #a84310;\n  color: #fff;\n  border-color: #ffc38e;\n}\n@media (max-width: 360px) {\n  .fc-tools button {\n    padding: 6px;\n  }\n  .fc .dw-fn button {\n    font-size: 10px;\n  }\n}\n';
+  var floor_default = 'main.floor {\n  max-width: 1600px;\n  width: 100%;\n  margin: 0 auto;\n}\n.fc {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) 326px;\n  background: #11191b;\n}\n.fc-head {\n  grid-column: 1/-1;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 13px 3%;\n  background: #1c272b;\n  border-bottom: 1px solid #495251;\n}\n.fc-head-copy {\n  min-width: 0;\n}\n.fc-head-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  flex-shrink: 0;\n}\n.fc-pill {\n  font: 700 12px monospace;\n  padding: 6px 9px;\n  border-radius: 6px;\n  background: #101719;\n  border: 1px solid #3c4b4e;\n  color: #ffcc71;\n  letter-spacing: 0.04em;\n  white-space: nowrap;\n}\n.fc-code-pill {\n  color: #d0f56a;\n  border-color: #4a6332;\n}\n.fc-head small,\n.fc-pass small,\n.fc-coach small {\n  color: #d0f56a;\n}\n.fc button {\n  padding: 9px 12px;\n  font-size: 13px;\n  white-space: nowrap;\n}\n.fc button.fc-mini {\n  padding: 7px 9px;\n  font-size: 12px;\n}\n.fc button.fc-accent-btn {\n  border-color: #ff9422;\n  color: #ffbe55;\n}\n.fc button.active,\n.fc button[data-f="inspect"],\n.fc button[data-f="replace"] {\n  background: #d0f56a;\n  color: #142007;\n  border-color: transparent;\n}\n.fc-stage {\n  height: max(370px, calc(100dvh - 274px));\n  position: relative;\n  isolation: isolate;\n}\n.fc-scene {\n  position: absolute;\n  inset: 0;\n  overflow: hidden;\n}\n.fc-scene canvas {\n  display: block;\n  cursor: crosshair;\n}\n.fc-readout,\n.fc-label {\n  position: absolute;\n  top: 16px;\n  background: #11191bed;\n  padding: 9px 15px;\n  border-radius: 7px;\n  pointer-events: none;\n}\n.fc-readout {\n  right: 16px;\n  font: 700 36px monospace;\n  text-align: right;\n  min-width: 125px;\n  border: 2px solid #536266;\n  box-shadow: 0 4px 16px #0005;\n}\n.fc-readout small,\n.fc-meter small {\n  display: block;\n  color: #a8b5b8;\n  font-size: 10px;\n}\n.fc-readout output {\n  color: #99ffbd;\n  text-shadow: 0 0 13px #51ff8990;\n}\n.fc-label {\n  left: 16px;\n  font: 600 12px monospace;\n  color: #ffcc71;\n  text-transform: uppercase;\n}\n.fc-tools,\n.fc-tabs,\n.fc-cal,\n.fc-probes,\n.fc-jbox-row,\n.fc-share-row {\n  display: flex;\n  gap: 6px;\n  align-items: center;\n  flex-wrap: wrap;\n}\n.fc-tools {\n  justify-content: center;\n  padding: 14px 6px 8px;\n}\n.fc-tools small {\n  margin-right: 6px;\n}\n.fc-tip {\n  text-align: center;\n  color: #ebd6a3;\n  font-size: 14px;\n  padding: 4px 12px 15px;\n}\n.fc-panel {\n  padding: 12px 13px;\n  background: #182225;\n  border-left: 1px solid #354347;\n}\n.fc-panel p {\n  color: #bcc8c7;\n  font-size: 13px;\n  line-height: 1.5;\n  margin: 10px 0 4px;\n}\n.fc-tabs button,\n.fc-cal button,\n.fc-probes button,\n.fc-jbox-row button,\n.fc-share-row button {\n  flex: 1;\n}\n.fc-coach {\n  margin-top: 10px;\n  padding: 10px 11px;\n  border-radius: 7px;\n  background: #232a1d;\n  border: 1px solid #5d7438;\n  font-size: 12.5px;\n  color: #eef5dc;\n  line-height: 1.45;\n}\n.fc-coach small {\n  display: block;\n  font-size: 10px;\n  margin-bottom: 3px;\n}\n.fc-log,\n.fc-box {\n  margin-top: 10px;\n}\n.fc-log > div {\n  display: grid;\n  grid-template-columns: 1fr 1fr 1fr;\n  align-items: center;\n  text-align: right;\n  padding: 8px 6px;\n  border-bottom: 1px solid #3b4849;\n  font: 16px monospace;\n}\n.fc-log > div > :first-child {\n  text-align: left;\n}\n.fc-log small {\n  font-size: 10px;\n}\n.fc-log .current {\n  color: #d0f56a;\n  background: #253433;\n}\n.fc-meter {\n  padding: 12px;\n  background: #202919;\n  border: 8px solid #d59624;\n  border-radius: 14px;\n  margin: 12px 0;\n  text-align: right;\n}\n.fc-meter output {\n  font: 700 26px monospace;\n  color: #def3bc;\n}\n.fc-box {\n  background: #10191b;\n  padding: 8px;\n  border-radius: 6px;\n}\n.fc-box > div {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  margin: 6px 0;\n}\n.fc-box b {\n  width: 32px;\n  text-align: center;\n  font: 14px monospace;\n}\n.fc-box button {\n  flex: 1;\n  padding: 6px 0;\n  background: #344647;\n  font: 13px monospace;\n}\n.fc-box span {\n  display: block;\n  height: 18px;\n  width: 18px;\n  border-radius: 50%;\n  margin: 0 auto 4px;\n  background: linear-gradient(135deg, #aaa 44%, #333 45% 55%, #ccc 56%);\n  border: 2px solid #89908b;\n}\n.fc-box .loose-screw {\n  transform: rotate(38deg) translateY(-1px);\n  border-color: #ff9422;\n  box-shadow: 0 0 8px #ff942299;\n}\n.fc-box .red {\n  background: #f04e38;\n  border: 3px solid #ff9687;\n}\n.fc-box .black {\n  background: #080c10;\n  border: 3px solid white;\n}\n.fc-jbox-fix {\n  margin-top: 10px;\n  padding: 8px;\n  border-radius: 6px;\n  background: #131c1e;\n  border: 1px solid #2e3d40;\n}\n.fc-jbox-fix small {\n  display: block;\n  font-size: 10px;\n  margin-bottom: 6px;\n  color: #ffbe55;\n}\n.fc-code-form,\n.fc-save-form {\n  display: flex;\n  gap: 6px;\n  margin-top: 10px;\n}\n.fc-code-form input,\n.fc-save-form input {\n  flex: 1;\n  min-width: 0;\n  padding: 7px 9px;\n  font: 600 12px monospace;\n  background: #101719;\n  border: 1px solid #3c4b4e;\n  border-radius: 6px;\n  color: #f0f4ef;\n}\n.fc-pass {\n  padding: 13px;\n  background: #1d2d25;\n  border: 1px solid #4d7a5a;\n  border-radius: 8px;\n  margin: 12px 0;\n  font-size: 12.5px;\n}\n.fc-grade-row {\n  display: flex;\n  gap: 11px;\n  align-items: center;\n}\n.fc-grade-badge {\n  width: 48px;\n  height: 48px;\n  border-radius: 10px;\n  display: grid;\n  place-items: center;\n  font: 900 28px monospace;\n  flex-shrink: 0;\n  background: #ff9422;\n  color: #131619;\n}\n.fc-grade-badge.rank-S {\n  background: linear-gradient(135deg, #ffbe55, #ff9422);\n  box-shadow: 0 0 16px #ff942266;\n}\n.fc-grade-badge.rank-A {\n  background: #d0f56a;\n  color: #142007;\n}\n.fc-grade-badge.rank-B {\n  background: #5c8bb8;\n  color: #fff;\n}\n.fc-grade-badge.rank-C {\n  background: #e05245;\n  color: #fff;\n}\n.fc-pass h2 {\n  font-size: 16px;\n  margin: 2px 0;\n}\n.fc-stats-line {\n  font: 600 11.5px monospace;\n  color: #ffcc71;\n}\n.fc-root-cause {\n  margin: 10px 0 6px;\n  padding: 7px 9px;\n  background: #121d18;\n  border-radius: 5px;\n  color: #e4f0e8;\n}\n.fc-breakdown {\n  margin: 0 0 10px;\n  padding-left: 16px;\n  color: #cfe0d6;\n  line-height: 1.5;\n}\n.fc-saved-msg {\n  margin-top: 8px;\n  font: 700 12px monospace;\n  color: #d0f56a;\n}\n.fc-mini-board {\n  margin-top: 10px;\n  padding-top: 8px;\n  border-top: 1px solid #344d3e;\n  font: 12px monospace;\n}\n.fc-mini-board > div {\n  display: flex;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 3px 0;\n}\n.dw-shell {\n  position: relative;\n  padding: 8px;\n  border-radius: 16px;\n  background: linear-gradient(\n    130deg,\n    #757d83,\n    #f2f2ea 23%,\n    #85898b 51%,\n    #d3d5d6 73%,\n    #767e80\n  );\n  box-shadow:\n    inset 1px 1px #fafafa,\n    0 3px #666b6b,\n    0 5px 8px #0007;\n  margin-bottom: 12px;\n}\n.dw-bezel {\n  border-radius: 10px;\n  padding: 8px 9px 10px;\n  background: #202427;\n  border: 2px solid #121518;\n  box-shadow: inset 0 0 0 1px #54595b;\n}\n.dw-brand,\n.dw-glass,\n.dw-keys {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n}\n.dw-brand {\n  font: 700 10px Arial;\n  letter-spacing: 0.09em;\n  color: #e0e6ea;\n  padding: 0 2px 5px;\n}\n.dw-glass {\n  height: 57px;\n  color: #81ffae;\n  background: linear-gradient(#07120f, #111d18);\n  border: 3px solid #080e0d;\n  border-radius: 5px;\n  box-shadow:\n    0 1px 1px #878a89,\n    inset 0 1px 6px black;\n  padding: 0 7px;\n  font: 700 10px monospace;\n}\n.dw-glass.off {\n  color: #75867f;\n}\n.dw-stable {\n  color: #7ef7a5;\n  font-size: 9px;\n  transition: opacity 0.18s;\n}\n.dw-stable.pulse {\n  opacity: 0.72;\n}\n.dw-motion {\n  color: #ffbe55;\n  font-size: 9px;\n  text-shadow: 0 0 6px #ff942288;\n}\n.dw-drift {\n  color: #ff9422;\n  font-size: 9px;\n  animation: dw-blink 0.9s steps(2, start) infinite;\n}\n@keyframes dw-blink {\n  to {\n    opacity: 0.35;\n  }\n}\n.dw-glass output {\n  font: 700 31px monospace;\n  letter-spacing: 0.025em;\n  flex: 1;\n  text-align: right;\n  text-shadow: 0 0 9px #31d47985;\n}\n.dw-keys {\n  margin-top: 8px;\n  align-items: stretch;\n}\n.dw-keys > div {\n  display: grid;\n  grid-template-columns: repeat(2, 1fr);\n  padding: 3px;\n  gap: 3px;\n  background: #0e1317;\n  border-radius: 5px;\n  flex: 1;\n}\n.dw-keys .dw-num {\n  grid-template-columns: repeat(3, 1fr);\n  flex: 1.14;\n}\n.fc .dw-keys button {\n  font: 700 10px Arial;\n  letter-spacing: -0.015em;\n  background: linear-gradient(#25435a, #112736);\n  border: 1px solid #4b6d89;\n  color: #fff;\n  padding: 0;\n  border-radius: 4px;\n  box-shadow: 0 1px 1px black;\n}\n.fc .dw-num button {\n  background: linear-gradient(#f9faf7, #a9b1b6);\n  color: #171f23;\n  font: 800 12px monospace;\n  height: 22px;\n  border-radius: 45%;\n  border-color: #b6bcbf;\n}\n.fc .dw-keys button[data-f="dw-pwr"] {\n  background: #862f23;\n  border-color: #ad5849;\n}\n.fc .dw-keys button[data-f="dw-temp"] {\n  background: #185438;\n  border-color: #398561;\n}\n.dw-keys button:hover,\n.dw-keys button.sel,\n.dw-keys button:focus-visible {\n  outline: 1px solid #f8cf67;\n  filter: brightness(1.3);\n}\n.fc-feedback:not(:empty) {\n  padding: 0 2px 10px;\n  font-size: 13px;\n  color: #fad280;\n}\n@media (min-width: 851px) {\n  .fc-readout {\n    display: none;\n  }\n  .fc-left {\n    position: sticky;\n    top: 0;\n    align-self: start;\n  }\n}\n@media (max-width: 850px) {\n  .fc {\n    grid-template-columns: 100%;\n  }\n  .fc-stage {\n    height: clamp(265px, 40vh, 390px);\n  }\n  .fc-head {\n    font-size: 13px;\n    padding: 8px 10px;\n    flex-direction: column;\n    align-items: stretch;\n  }\n  .fc-head-actions {\n    justify-content: flex-start;\n  }\n  .fc-readout {\n    right: 8px;\n    top: 8px;\n    font-size: 20px;\n    min-width: 84px;\n    padding: 5px 8px;\n  }\n  .fc-label {\n    top: 8px;\n    left: 8px;\n    font-size: 10px;\n    padding: 7px;\n    max-width: 62%;\n  }\n  .fc-tools {\n    padding: 9px 5px 3px;\n    gap: 4px;\n  }\n  .fc-tools button {\n    min-height: 38px;\n    padding: 7px 9px;\n  }\n  .fc-tip {\n    padding: 5px 12px;\n    font-size: 13px;\n  }\n  .fc-panel {\n    width: 100%;\n    max-width: 520px;\n    margin: auto;\n    padding: 5px 12px 12px;\n  }\n  .fc .dw-num button {\n    height: 32px;\n    font-size: 15px;\n  }\n  .fc .dw-fn button {\n    font-size: 11px;\n  }\n  .fc-tabs button,\n  .fc-probes button {\n    min-height: 40px;\n  }\n  .fc .dw-keys button {\n    touch-action: manipulation;\n  }\n  .fc-tools small {\n    display: none;\n  }\n}\n.dw-drawing {\n  height: 100%;\n  display: grid;\n  place-items: center;\n  background-color: #152830;\n  background-image:\n    linear-gradient(#ffffff09 1px, transparent 1px),\n    linear-gradient(90deg, #ffffff09 1px, transparent 1px);\n  background-size: 22px 22px;\n}\n.dw-drawing svg {\n  width: min(100%, 720px);\n}\n.dw-deck {\n  width: min(78%, 340px, 36vh);\n  aspect-ratio: 1;\n  position: relative;\n  background: #305364;\n  border: 5px solid #7f969c;\n  box-shadow:\n    0 10px #1c3a46,\n    0 15px 20px #0007;\n}\n.fc .dw-deck button {\n  position: absolute;\n  transform: translate(-50%, -50%);\n  border: 1px solid #d0dadb;\n  min-width: 46px;\n  min-height: 43px;\n}\n.fc .dw-deck button.placed {\n  background: #a84310;\n  color: #fff;\n  border-color: #ffc38e;\n}\n@media (max-width: 360px) {\n  .fc-tools button {\n    padding: 6px;\n  }\n  .fc .dw-fn button {\n    font-size: 10px;\n  }\n}\n';
 
   // src/floor/call.js
   function startFloor(app, initial = call(), options = {}) {
@@ -22182,7 +22182,7 @@ header:has(+ #msg + .yard){padding:0 12px}
     <div class="fc-panel"><div class="fc-instrument"></div><div class="fc-feedback" aria-live="polite"></div><div class="fc-work"></div></div>
   </div>`;
     const dw = indicator();
-    let s = initial, tel = createTelemetry(mode), result = null, savedScore = false, copiedCard = false, confirmReset = "", focus = -1, stage = 0, tool = "record", black = null, red = null;
+    let s = initial, tel = createTelemetry(mode), result = null, savedScore = false, copiedCard = false, confirmReset = "", focus = -1, stage = 0, tool = "record", black = null, red = null, shownGross = dw.gross(initial), settleRaf = 0, settling = false;
     const find = (x) => app.querySelector(".fc-" + x);
     const loose = /* @__PURE__ */ new Set();
     const choose = (i) => act(typeof i === "string" ? i : "load" + i);
@@ -22225,11 +22225,80 @@ header:has(+ #msg + .yard){padding:0 12px}
         ex[idx] / 2 - v / 2
       ]);
     };
-    function meterReading() {
+    function meterReading(jitter = 0) {
       const valid = red !== null && black !== null;
-      const diff = valid ? values()[red] - values()[black] : 0;
+      if (!valid) return "\u2014 \u2014 \u2014";
+      let diff = values()[red] - values()[black];
       const volts = Math.abs(diff) > 1e3;
-      return valid ? volts ? (diff / 1e3).toFixed(3) + " V" : diff.toFixed(3) + " mV" : "\u2014 \u2014 \u2014";
+      if (jitter) {
+        if (volts) diff += jitter * 1;
+        else if (Math.abs(diff) > 1e-3) diff += jitter * 15e-4;
+        else diff += Math.max(0, jitter) * 1e-3;
+      }
+      return volts ? (diff / 1e3).toFixed(3) + " V" : diff.toFixed(3) + " mV";
+    }
+    function applyLiveGlass(val, isMotion) {
+      const glassOut = app.querySelector(".dw-glass output");
+      const statusEl = app.querySelector(".dw-glass .dw-stable, .dw-glass .dw-motion");
+      const isGrossMode = stage === 0 && dw.on && !app.querySelector(".dw-keys button.sel");
+      if (!isGrossMode || !glassOut) return;
+      glassOut.textContent = String(val);
+      if (statusEl) {
+        if (isMotion) {
+          statusEl.className = "dw-motion";
+          statusEl.textContent = "~ MOTION";
+        } else {
+          statusEl.className = "dw-stable";
+          statusEl.textContent = "\u25CF STABLE";
+        }
+      }
+      if (typeof window !== "undefined" && window.innerWidth <= 850) {
+        const readoutOut = app.querySelector(".fc-readout output");
+        if (readoutOut) readoutOut.textContent = String(val);
+      }
+    }
+    function animateGrossTo(target, slowDrag = false) {
+      if (settleRaf) {
+        cancelAnimationFrame(settleRaf);
+        settleRaf = 0;
+      }
+      const startVal = shownGross;
+      const delta = target - startVal;
+      if (Math.abs(delta) < 1 || typeof requestAnimationFrame !== "function") {
+        shownGross = target;
+        settling = false;
+        applyLiveGlass(target, false);
+        return;
+      }
+      settling = true;
+      const dur = slowDrag ? 580 : 390;
+      const t0 = performance.now();
+      let lastPaint = 0;
+      function frame(now) {
+        const p = Math.min(1, (now - t0) / dur);
+        if (p >= 1) {
+          shownGross = target;
+          settling = false;
+          settleRaf = 0;
+          applyLiveGlass(target, false);
+          return;
+        }
+        if (now - lastPaint >= 40) {
+          lastPaint = now;
+          let ease;
+          if (slowDrag) {
+            ease = 1 - Math.pow(1 - p, 2.4) + Math.sin(p * Math.PI * 2.2) * 0.025 * (1 - p);
+          } else {
+            ease = 1 - Math.exp(-5.4 * p) * Math.cos(p * Math.PI * 2.35);
+          }
+          const cur = Math.round(startVal + delta * ease);
+          shownGross = cur;
+          applyLiveGlass(cur, true);
+        }
+        settleRaf = requestAnimationFrame(frame);
+      }
+      applyLiveGlass(Math.round(startVal + delta * 0.35), true);
+      settleRaf = requestAnimationFrame(frame);
     }
     function meter() {
       const reading = meterReading();
@@ -22301,6 +22370,11 @@ header:has(+ #msg + .yard){padding:0 12px}
       </form>`;
     }
     function resetTo(nextCall, message) {
+      if (settleRaf) {
+        cancelAnimationFrame(settleRaf);
+        settleRaf = 0;
+      }
+      settling = false;
       s = nextCall;
       tel = createTelemetry(mode);
       result = null;
@@ -22308,6 +22382,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       copiedCard = false;
       confirmReset = "";
       dw.reset();
+      shownGross = dw.gross(s);
       loose.clear();
       black = red = null;
       stage = 0;
@@ -22362,6 +22437,15 @@ header:has(+ #msg + .yard){padding:0 12px}
       }
       find("work").innerHTML = `<div class="fc-tabs">${button("record", "Corner test", tool === "record")}${button("meter", "J-box", tool === "meter")}</div>` + (s.done ? scorecardHtml() : "") + (tool === "meter" ? offline ? "<p>Restore power to take readings.</p>" : meter() : record());
       scene.paint(s, focus, stage, loose);
+      if (!offline) {
+        const target = dw.gross(s);
+        if (target !== shownGross) {
+          const drag = !s.fixed && (s.kind === "bind" || s.kind === "foot") && (s.at === s.bad || s.at === -1);
+          animateGrossTo(target, drag);
+        }
+      } else {
+        shownGross = 0;
+      }
     }
     function handleResetRequest(kind) {
       const active = root.dataset.active === "true";
@@ -22654,21 +22738,43 @@ header:has(+ #msg + .yard){padding:0 12px}
         const elapsed2 = Math.round((Date.now() - tel.startedAt) / 1e3);
         clockEl.textContent = formatClock(elapsed2);
       }
-      if (stage === 0 && dw.on && tickDrift(s, 0.55)) {
-        const glassOut = app.querySelector(".dw-glass output");
-        const readoutOut = app.querySelector(".fc-readout output");
-        const meterOut = app.querySelector(".fc-meter output");
-        if (glassOut && !app.querySelector(".dw-keys button.sel")) {
-          const g = String(dw.gross(s));
-          glassOut.textContent = g;
-          if (readoutOut) readoutOut.textContent = g;
+      if (stage !== 0 || !dw.on) return;
+      const jitter = (Math.random() - 0.5) * 2;
+      const glassOut = app.querySelector(".dw-glass output");
+      const readoutOut = app.querySelector(".fc-readout output");
+      const meterOut = app.querySelector(".fc-meter output");
+      const ratioSel = app.querySelector('[data-f="dw-ratio"].sel');
+      const anySel = app.querySelector(".dw-keys button.sel");
+      if (tickDrift(s, 0.42)) {
+        if (glassOut && !anySel && !settling) {
+          const g = dw.gross(s);
+          shownGross = g;
+          glassOut.textContent = String(g);
+          if (readoutOut && window.innerWidth <= 850) readoutOut.textContent = String(g);
         }
-        if (meterOut) meterOut.textContent = meterReading();
+      } else if (!settling && !anySel && glassOut) {
+        if (!s.fixed && s.kind === "foot" && s.at === s.bad) {
+          const wobble = tickCount % 3 === 0 ? Math.random() < 0.5 ? -1 : 1 : 0;
+          const g = dw.gross(s) + wobble;
+          glassOut.textContent = String(g);
+          if (readoutOut && window.innerWidth <= 850) readoutOut.textContent = String(g);
+        }
       }
-    }, 750);
+      if (ratioSel && glassOut) {
+        const base = mv(s).reduce((x, y) => x + y, 0) / 40;
+        const liveRatio = Math.max(0, base + jitter * 15e-5);
+        glassOut.textContent = liveRatio.toFixed(4);
+      }
+      if (meterOut && red !== null && black !== null) {
+        meterOut.textContent = meterReading(jitter);
+      }
+      const stableEl = app.querySelector(".dw-stable");
+      if (stableEl) stableEl.classList.toggle("pulse", tickCount % 2 === 0);
+    }, 360);
     tip(options.intro || intro);
     draw();
     return () => {
+      if (settleRaf) cancelAnimationFrame(settleRaf);
       clearInterval(interval);
       scene.dispose();
     };
