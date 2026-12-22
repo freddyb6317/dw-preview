@@ -25767,8 +25767,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       bumpScale: 0.013,
       roughnessMap: asTexture(roughC, { color: false }),
       metalnessMap: asTexture(metalC, { color: false }),
-      roughness: 0.88,
-      metalness: 0.92
+      roughness: 0.94,
+      metalness: 0.58
     });
   }
   function createCastIronMaterial() {
@@ -25912,8 +25912,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       metalnessMap: asTexture(metalC, { color: false }),
       bumpMap: asTexture(heightC, { color: false }),
       bumpScale: 65e-4,
-      roughness: 0.86,
-      metalness: 0.86
+      roughness: 0.92,
+      metalness: 0.48
     });
   }
   function createBrushedSteelMaterial(tint = "#a2acb4", metalness = 0.88, roughness = 0.28) {
@@ -26183,8 +26183,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       normalMap: asTexture(normalC, { color: false, repeat: [4, 1.5] }),
       normalScale: new Vector2(1.75, 1.75),
       roughnessMap: asTexture(roughC, { color: false, repeat: [4, 1.5] }),
-      roughness: 0.56,
-      metalness: 0.62
+      roughness: 0.68,
+      metalness: 0.42
     });
   }
   function createSafetyYellowMaterial() {
@@ -29623,7 +29623,7 @@ header:has(+ #msg + .yard){padding:0 12px}
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = PCFSoftShadowMap;
     gl.toneMapping = ACESFilmicToneMapping;
-    gl.toneMappingExposure = 1.15;
+    gl.toneMappingExposure = 1.04;
     gl.outputColorSpace = SRGBColorSpace;
     host.append(gl.domElement);
     const envTex = buildWarehouseEnv(gl);
@@ -29692,10 +29692,10 @@ header:has(+ #msg + .yard){padding:0 12px}
       tread: createDiamondPlateMaterial(),
       frame: createWornFrameMaterial(),
       castIron: createCastIronMaterial(),
-      steel: createBrushedSteelMaterial("#a2acb4", 0.88, 0.28),
-      darkSteel: createBrushedSteelMaterial("#464d54", 0.82, 0.42),
-      chrome: new MeshStandardMaterial({ color: 14871023, metalness: 0.96, roughness: 0.11 }),
-      brass: new MeshStandardMaterial({ color: 13146685, metalness: 0.88, roughness: 0.3 }),
+      steel: createBrushedSteelMaterial("#9ca6ae", 0.72, 0.42),
+      darkSteel: createBrushedSteelMaterial("#464d54", 0.66, 0.54),
+      chrome: new MeshStandardMaterial({ color: 14476265, metalness: 0.84, roughness: 0.24 }),
+      brass: new MeshStandardMaterial({ color: 13146685, metalness: 0.78, roughness: 0.42 }),
       knurledBrass: createKnurledBrassMaterial(),
       jackRed: createRedEnamelMaterial(),
       rubber: createRubberMaterial(),
@@ -29705,16 +29705,16 @@ header:has(+ #msg + .yard){padding:0 12px}
       hazardStripe: createHazardStripeMaterial(),
       braidedCable: createBraidedCableMaterial()
     };
-    mats.tread.envMapIntensity = 1.14;
-    mats.castIron.envMapIntensity = 1.08;
-    mats.steel.envMapIntensity = 1.18;
-    mats.darkSteel.envMapIntensity = 1.02;
-    mats.chrome.envMapIntensity = 1.26;
-    mats.brass.envMapIntensity = 1.18;
-    mats.knurledBrass.envMapIntensity = 1.24;
-    mats.frame.envMapIntensity = 0.98;
-    mats.corrugated.envMapIntensity = 0.92;
-    mats.concrete.envMapIntensity = 0.72;
+    mats.tread.envMapIntensity = 0.68;
+    mats.castIron.envMapIntensity = 0.64;
+    mats.steel.envMapIntensity = 0.72;
+    mats.darkSteel.envMapIntensity = 0.62;
+    mats.chrome.envMapIntensity = 0.8;
+    mats.brass.envMapIntensity = 0.74;
+    mats.knurledBrass.envMapIntensity = 0.76;
+    mats.frame.envMapIntensity = 0.6;
+    mats.corrugated.envMapIntensity = 0.56;
+    mats.concrete.envMapIntensity = 0.42;
     const warehouseBay = buildWarehouseBay(mats, "PACK / 04");
     scene.add(warehouseBay.group);
     const liveClipboard = createLiveClipboardController(warehouseBay);
@@ -31704,7 +31704,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       if (k === "yielded") return "zero";
       if (k === "cable") return "open";
       if (k === "moisture") return "wet";
-      if (k === "excitation" || k === "exc") return excVolts === 0 ? "open" : "lug";
+      if (k === "excitation" || k === "exc") return "lug";
       return "good";
     }
     if (b === "tank") {
@@ -31716,7 +31716,7 @@ header:has(+ #msg + .yard){padding:0 12px}
     if (k === "open") return "open";
     if (k === "moisture") return "leak";
     if (k === "overload") return "zero";
-    if (k === "exc" || k === "excitation") return excVolts === 0 ? "open" : "lug";
+    if (k === "exc" || k === "excitation") return "lug";
     return "good";
   }
   function createLinkedLabTicket({
@@ -31764,9 +31764,13 @@ header:has(+ #msg + .yard){padding:0 12px}
     const kLower = String(kind || "").toLowerCase();
     if (isFaultedChannel && (kLower === "exc" || kLower === "excitation")) {
       ticket.pin = 0;
-      if (labKind === "lug" && typeof excVolts === "number" && excVolts > 0.5 && excVolts < 9.5) {
-        const targetLug = ticket.rin * (10 / excVolts - 1) - 2 * ticket.wire;
-        ticket.severity = roundTo(Math.max(20, targetLug), 1);
+      if (labKind === "lug") {
+        if (excVolts === 0) {
+          ticket.lugOpen = true;
+        } else if (typeof excVolts === "number" && excVolts > 0.5 && excVolts < 9.5) {
+          const targetLug = ticket.rin * (10 / excVolts - 1) - 2 * ticket.wire;
+          ticket.severity = roundTo(Math.max(20, targetLug), 1);
+        }
       }
     } else if (isFaultedChannel && (kLower === "open" || kLower === "cable")) {
       ticket.pin = 2 + ticket.pin % 2;
@@ -31972,6 +31976,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         }
         let condR = wire;
         if (rig === "field" && kind === "lug" && i === ticket.pin) {
+          if (ticket.lugOpen) continue;
           condR += ticket.severity || 90;
         }
         addR(i, dest, condR);
@@ -32503,7 +32508,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       case "feed":
         return `Field excitation supply sags under load (${ticket.severity} \u03A9 internal source Z): End A reads ${formatLabReading(fieldAExc, "V")} loaded vs ${formatLabReading(cellExc, "V")} on the regulated bench supply. Isolated load cell passes all bridge and mV/V checks.`;
       case "lug":
-        return `Loose/resistive End A ${pinName} joint (+${ticket.severity} \u03A9): End A exc holds ${formatLabReading(fieldAExc, "V")} while End B drops to ${formatLabReading(fieldBExc, "V")}. Isolated cord ${pinName} passes continuity (${formatLabReading(readLabMeter(ticket, { rig: "cord", mode: "\u03A9", power: false, red: ticket.pin, blk: 5 + ticket.pin }), "\u03A9")}) and cell is healthy.`;
+        return `${ticket.lugOpen ? `Backed-out/open End A ${pinName} terminal lug` : `Loose/resistive End A ${pinName} joint (+${ticket.severity} \u03A9)`}: End A exc holds ${formatLabReading(fieldAExc, "V")} while End B reads ${formatLabReading(fieldBExc, "V")}. Isolated cord ${pinName} passes continuity (${formatLabReading(readLabMeter(ticket, { rig: "cord", mode: "\u03A9", power: false, red: ticket.pin, blk: 5 + ticket.pin }), "\u03A9")}) \u2014 not a broken wire \u2014 and cell is healthy.`;
       case "open":
         return `Open ${pinName} conductor in the detachable cord: isolated cord reads OL end-to-end on ${pinName}, while the isolated cell passes ${formatLabReading(cellIn, "\u03A9")} in / ${formatLabReading(cellOut, "\u03A9")} out.`;
       case "flex": {
@@ -40548,8 +40553,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       normalMap: asTexture3(normalC, { color: false, repeat }),
       normalScale: new Vector2(0.55, 0.55),
       roughnessMap: asTexture3(roughC, { color: false, repeat }),
-      roughness: 0.78,
-      metalness: 0.08
+      roughness: 0.9,
+      metalness: 0.02
     });
   }
   function createArchitecturalCmuMaterial(repeat = [6, 3]) {
@@ -40615,8 +40620,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       normalMap: asTexture3(normalC, { color: false, repeat }),
       normalScale: new Vector2(0.75, 0.75),
       roughnessMap: asTexture3(roughC, { color: false, repeat }),
-      roughness: 0.62,
-      metalness: 0.06
+      roughness: 0.8,
+      metalness: 0.02
     });
   }
   function createPitConcreteMaterial({ tideStain = false, repeat = [3, 2] } = {}) {
@@ -40802,8 +40807,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       normalMap: asTexture3(normalC, { color: false, repeat }),
       normalScale: new Vector2(1, 1),
       roughnessMap: asTexture3(roughC, { color: false, repeat }),
-      roughness: 0.72,
-      metalness: 0.68
+      roughness: 0.84,
+      metalness: 0.44
     });
   }
   function createGalvanizedCorrugatedMaterial({
@@ -41489,16 +41494,16 @@ header:has(+ #msg + .yard){padding:0 12px}
     const galvanized = createGalvanizedCorrugatedMaterial({ repeat: [4, 2], tint: "#b4c0ca", rust: 0.08 });
     const siloSteel = createGalvanizedCorrugatedMaterial({ repeat: [6, 4], tint: "#c5cfd8", rust: 0.08 });
     const roofSteel = createGalvanizedCorrugatedMaterial({ repeat: [5, 2], tint: "#3b4550", rust: 0.05 });
-    const stainless = createStainlessMaterial({ tint: "#d6e0e8", roughness: 0.21, metalness: 0.92 });
-    const brushedSteel = createStainlessMaterial({ tint: "#9eaab5", roughness: 0.34, metalness: 0.85 });
+    const stainless = createStainlessMaterial({ tint: "#d0dae2", roughness: 0.36, metalness: 0.76 });
+    const brushedSteel = createStainlessMaterial({ tint: "#9aa6b0", roughness: 0.48, metalness: 0.66 });
     const darkSteel = createRustedIronMaterial({ base: "#283038", rustAmount: 0.08, repeat: [2, 2] });
     const girderSteel = createRustedIronMaterial({ base: "#36414c", rustAmount: 0.14, repeat: [5, 1] });
     const castIron = createRustedIronMaterial({ base: "#343a42", rustAmount: 0.24, repeat: [2, 2] });
     const safetyYellow = createSafetyYellowMaterial2([8, 1]);
     const safetyRailYellow = new MeshStandardMaterial({
-      color: 15116316,
-      roughness: 0.34,
-      metalness: 0.22
+      color: 14853148,
+      roughness: 0.52,
+      metalness: 0.12
     });
     const canopyLed = new MeshStandardMaterial({
       color: 16055039,
@@ -41539,23 +41544,23 @@ header:has(+ #msg + .yard){padding:0 12px}
     });
     const truckPaint = new MeshStandardMaterial({
       color: 9411752,
-      roughness: 0.26,
-      metalness: 0.62
-    });
-    const truckAccent = new MeshStandardMaterial({
-      color: 14913306,
-      roughness: 0.38,
-      metalness: 0.24
-    });
-    const craneRed = new MeshStandardMaterial({
-      color: 12726306,
-      roughness: 0.38,
+      roughness: 0.44,
       metalness: 0.34
     });
+    const truckAccent = new MeshStandardMaterial({
+      color: 14650650,
+      roughness: 0.52,
+      metalness: 0.14
+    });
+    const craneRed = new MeshStandardMaterial({
+      color: 12464676,
+      roughness: 0.52,
+      metalness: 0.2
+    });
     const chrome = new MeshStandardMaterial({
-      color: 15134194,
-      roughness: 0.1,
-      metalness: 0.98
+      color: 14476522,
+      roughness: 0.24,
+      metalness: 0.84
     });
     const brass = new MeshStandardMaterial({
       color: 13146684,
@@ -44670,12 +44675,12 @@ header:has(+ #msg + .yard){padding:0 12px}
     const workSpill = new SpotLight(12902655, 0, 5.6, Math.PI / 2.45, 0.84, 1.5);
     scene.add(workLight, workLight.target, workSpill, workSpill.target);
     const mats = createYardMaterialPalette();
-    mats.chrome.envMapIntensity = 1.48;
-    mats.stainless.envMapIntensity = 1.38;
-    mats.brass.envMapIntensity = 1.26;
-    mats.copper.envMapIntensity = 1.32;
-    mats.brushedSteel.envMapIntensity = 1.18;
-    mats.glass.envMapIntensity = 1.35;
+    mats.chrome.envMapIntensity = 0.88;
+    mats.stainless.envMapIntensity = 0.78;
+    mats.brass.envMapIntensity = 0.78;
+    mats.copper.envMapIntensity = 0.8;
+    mats.brushedSteel.envMapIntensity = 0.68;
+    mats.glass.envMapIntensity = 0.8;
     const yard = buildScaleYardEnv(mats);
     const bridge = buildWeighbridge(mats);
     const truck = buildTestTruck(mats);
@@ -44689,9 +44694,9 @@ header:has(+ #msg + .yard){padding:0 12px}
     const { modGroups, spliceJoints } = partitionDeckModules(bridge);
     let puddleSharedMat = null;
     if (bridge.sumpWater?.material) {
-      bridge.sumpWater.material.roughness = 0.045;
-      bridge.sumpWater.material.metalness = 0.32;
-      bridge.sumpWater.material.envMapIntensity = 2.15;
+      bridge.sumpWater.material.roughness = 0.1;
+      bridge.sumpWater.material.metalness = 0.22;
+      bridge.sumpWater.material.envMapIntensity = 1.15;
       if (bridge.sumpWater.material.normalScale) {
         bridge.sumpWater.material.normalScale.set(0.22, 0.22);
       }
@@ -48138,8 +48143,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       normalMap: asTexture4(normalC, { color: false, repeat }),
       normalScale: new Vector2(1.15, 1.15),
       roughnessMap: asTexture4(roughC, { color: false, repeat }),
-      roughness: 0.28,
-      metalness: 0.92
+      roughness: 0.38,
+      metalness: 0.78
     });
   }
   function createOxidizedPipeMaterial(repeat = [2, 2]) {
@@ -48502,8 +48507,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       map: asTexture4(colorC, { color: true, repeat }),
       normalMap: asTexture4(normalC, { color: false, repeat }),
       normalScale: new Vector2(0.65, 0.65),
-      roughness: 0.34,
-      metalness: 0.06
+      roughness: 0.56,
+      metalness: 0.02
     });
   }
   function createCorrugatedStainlessMaterial(repeat = [6, 2]) {
@@ -52572,7 +52577,7 @@ header:has(+ #msg + .yard){padding:0 12px}
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = PCFSoftShadowMap;
     gl.toneMapping = ACESFilmicToneMapping;
-    gl.toneMappingExposure = 1.1;
+    gl.toneMappingExposure = 1.02;
     gl.outputColorSpace = SRGBColorSpace;
     host.append(gl.domElement);
     const envTex = buildHighContrastSanitaryEnv(gl);
@@ -52632,25 +52637,25 @@ header:has(+ #msg + .yard){padding:0 12px}
       strength: 1.55,
       seed: 43
     });
-    mats.vesselSteel.envMapIntensity = 1.28;
-    mats.vesselSteel.roughness = 0.21;
-    mats.machinedSteel.envMapIntensity = 1.22;
-    mats.chrome.envMapIntensity = 1.36;
-    mats.flexBellows.envMapIntensity = 1.34;
-    mats.brass.envMapIntensity = 1.26;
-    mats.glass.envMapIntensity = 1.48;
-    mats.wetConcrete.envMapIntensity = 1.18;
+    mats.vesselSteel.envMapIntensity = 0.78;
+    mats.vesselSteel.roughness = 0.35;
+    mats.machinedSteel.envMapIntensity = 0.74;
+    mats.chrome.envMapIntensity = 0.84;
+    mats.flexBellows.envMapIntensity = 0.8;
+    mats.brass.envMapIntensity = 0.78;
+    mats.glass.envMapIntensity = 0.9;
+    mats.wetConcrete.envMapIntensity = 0.62;
     mats.washdownPuddle.normalMap = puddleRippleNormal;
     mats.washdownPuddle.normalScale = new Vector2(0.085, 0.085);
-    mats.washdownPuddle.roughness = 0.032;
-    mats.washdownPuddle.metalness = 0.24;
-    mats.washdownPuddle.envMapIntensity = 1.78;
+    mats.washdownPuddle.roughness = 0.1;
+    mats.washdownPuddle.metalness = 0.16;
+    mats.washdownPuddle.envMapIntensity = 1.02;
     mats.washdownPuddle.needsUpdate = true;
     mats.liquid.normalMap = liquidRippleNormal;
     mats.liquid.normalScale = new Vector2(0.12, 0.12);
-    mats.liquid.roughness = 0.08;
-    mats.liquid.metalness = 0.18;
-    mats.liquid.envMapIntensity = 1.42;
+    mats.liquid.roughness = 0.12;
+    mats.liquid.metalness = 0.12;
+    mats.liquid.envMapIntensity = 0.92;
     mats.liquid.needsUpdate = true;
     const room = buildProcessRoomEnv(mats);
     const tank = buildProcessTank(mats);
@@ -53245,7 +53250,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       puddleRippleNormal.offset.y = (tSec * 0.013 + Math.cos(tSec * 0.52) * 0.022) % 1;
       const puddleNormAmp = 0.065 + 0.018 * Math.sin(tSec * 2.15) + slabVib;
       mats.washdownPuddle.normalScale.set(puddleNormAmp, puddleNormAmp);
-      mats.washdownPuddle.envMapIntensity = 1.65 + 0.22 * Math.sin(tSec * 1.45) + beaconFrontGlow * 0.25;
+      mats.washdownPuddle.envMapIntensity = 0.96 + 0.14 * Math.sin(tSec * 1.45) + beaconFrontGlow * 0.16;
       vfdLeverOnMix = MathUtils.lerp(vfdLeverOnMix, vfdEnergized ? 1 : 0, 1 - Math.exp(-14 * dt));
       if (kineticHandles.lotoGroup) {
         kineticHandles.lotoGroup.visible = !vfdEnergized;
