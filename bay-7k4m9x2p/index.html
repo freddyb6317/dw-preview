@@ -30181,9 +30181,9 @@ header:has(+ #msg + .yard){padding:0 12px}
       const hasSpecFaultTarget = Boolean(
         crouched && simState && !simState.fixed && simState.bad === focusCorner && (simState.kind === "moisture" || simState.kind === "open")
       );
-      workLight.intensity = MathUtils.lerp(workLight.intensity, crouched ? 11.5 : 0, torchFade);
-      workSpill.intensity = MathUtils.lerp(workSpill.intensity, crouched ? 3 : 0, torchFade);
-      workBounce.intensity = MathUtils.lerp(workBounce.intensity, crouched ? 0.48 : 0, torchFade);
+      workLight.intensity = MathUtils.lerp(workLight.intensity, crouched ? 5.6 : 0, torchFade);
+      workSpill.intensity = MathUtils.lerp(workSpill.intensity, crouched ? 1.35 : 0, torchFade);
+      workBounce.intensity = MathUtils.lerp(workBounce.intensity, crouched ? 0.22 : 0, torchFade);
       workGlint.intensity = MathUtils.lerp(
         workGlint.intensity,
         crouched ? hasSpecFaultTarget ? 0.38 : 0.14 : 0,
@@ -30199,7 +30199,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       tmpRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
       tmpUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
       tmpFwd.setFromMatrixColumn(camera.matrixWorld, 2).multiplyScalar(-1).normalize();
-      const lightPower = MathUtils.clamp(workLight.intensity / 11.5, 0, 1);
+      const lightPower = MathUtils.clamp(workLight.intensity / 5.6, 0, 1);
       if (torchDeploy > 0.015) {
         const deployEase = 1 - Math.pow(1 - torchDeploy, 3);
         const breathY = Math.sin(tSec * 2.15) * 18e-4;
@@ -30213,7 +30213,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         else handheldTorch.group.quaternion.slerp(tmpTargetQuat, 1 - Math.exp(-16 * dt));
         handheldTorch.group.updateMatrixWorld(true);
         const pulse = 1 + Math.sin(tSec * 2.6) * 0.05;
-        handheldTorch.lensMat.emissiveIntensity = lightPower * 2.6 * pulse;
+        handheldTorch.lensMat.emissiveIntensity = lightPower * 1.15 * pulse;
         handheldTorch.ledPipMat.emissiveIntensity = lightPower * 1.9;
         tmpLensWorld.copy(handheldTorch.lensLocalOffset);
         handheldTorch.group.localToWorld(tmpLensWorld);
@@ -30237,7 +30237,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         const lenScale = MathUtils.clamp(beamDist * 1.18 / 1.75, 0.45, 1.35);
         const radScale = MathUtils.clamp(0.72 + lenScale * 0.28, 0.72, 1.18);
         workCone.mesh.scale.set(radScale, radScale, lenScale);
-        workCone.mat.uniforms.uOpacity.value = lightPower * 0.095;
+        workCone.mat.uniforms.uOpacity.value = lightPower * 0.036;
       } else {
         workCone.mesh.visible = false;
         workCone.mat.uniforms.uOpacity.value = 0;
@@ -31179,8 +31179,225 @@ header:has(+ #msg + .yard){padding:0 12px}
     };
   }
 
+  // src/floor/fluke-bench.js
+  var TERM_NAMES = ["E+", "E\u2212", "S+", "S\u2212", "SHLD"];
+  var BRIDGE_PAIRS = [
+    { id: "exc", label: "EXC", sub: "E+\u2194E\u2212", red: 0, blk: 1, title: "Probe Excitation (Red E+ / Black E\u2212)" },
+    { id: "sig", label: "SIG", sub: "S+\u2194S\u2212", red: 2, blk: 3, title: "Probe Signal (Red S+ / Black S\u2212)" },
+    { id: "d1", label: "DIAG +", sub: "E+\u2194S+", red: 0, blk: 2, title: "Probe Diagonal Leg A (Red E+ / Black S+)" },
+    { id: "d2", label: "DIAG \u2212", sub: "E\u2212\u2194S\u2212", red: 1, blk: 3, title: "Probe Diagonal Leg B (Red E\u2212 / Black S\u2212)" },
+    { id: "shld", label: "SHLD", sub: "S+\u2194SHLD", red: 2, blk: 4, title: "Probe Shield Insulation (Red S+ / Black SHLD)" }
+  ];
+  function formatPortName(portIdx, cellNames) {
+    if (portIdx === null || portIdx === void 0 || portIdx < 0) return "\u2014";
+    const ch = Math.floor(portIdx / 5);
+    const t = portIdx % 5;
+    const cname = cellNames[ch] || `C${ch + 1}`;
+    return `${cname} ${TERM_NAMES[t] || ""}`.trim();
+  }
+  function renderProbeToolbarHtml(attr, cellNames, activeCell = 0, includeDrain = false) {
+    const curName = cellNames[activeCell] || cellNames[0] || "C1";
+    const pairs = includeDrain ? [
+      ...BRIDGE_PAIRS,
+      { id: "drain", label: "DRAIN", sub: "SHLD\u2194SHLD", red: 4, blk: 4, title: "Probe Shield Drain Continuity across mounts" }
+    ] : BRIDGE_PAIRS;
+    return `<div class="fluke-probe-bar" role="toolbar" aria-label="Quick probe placement">
+    <div class="probe-cell-step" title="Step both probes to previous or next cell">
+      <button type="button" ${attr}="step-prev" aria-label="Previous cell">\u25C0</button>
+      <span class="probe-cell-badge">${curName}</span>
+      <button type="button" ${attr}="step-next" aria-label="Next cell">\u25B6</button>
+    </div>
+    <div class="probe-pair-btns">
+      ${pairs.map(
+      (p) => `<button type="button" class="probe-pair-btn" ${attr}="pair-${p.id}" data-pair-id="${p.id}" title="${p.title}"><span>${p.label}</span><small>${p.sub}</small></button>`
+    ).join("")}
+    </div>
+  </div>`;
+  }
+  function renderFlukeTapeHtml(attr) {
+    return `<div class="fluke-tape">
+    <div class="fluke-tape-head">
+      <span>FIELD READING LOG <small>(click LOG on meter to compare cells)</small></span>
+      <button type="button" ${attr}="log-clear" class="tape-clr-btn">Clear Log</button>
+    </div>
+    <div class="fluke-tape-chips"><span class="tape-empty">No readings logged yet \u2014 snap probes or drag leads, then tap <b>LOG</b>.</span></div>
+  </div>`;
+  }
+  function renderFlukeMeterHtml({
+    attr,
+    bargraphHtml,
+    extraControlsHtml = "",
+    tipHtml = ""
+  }) {
+    return `<div class="fluke-body">
+    <div class="fluke-top">
+      <span class="fluke-brand">FLUKE-STYLE <b>87V</b></span>
+      <span class="fluke-truerms">TRUE RMS</span>
+    </div>
+    <div class="fluke-lcd">
+      <div class="fluke-lcd-top">
+        <small class="fluke-mode-lbl">DC / AUTO</small>
+        <div class="fluke-lcd-flags">
+          <span class="fluke-flag-hold" hidden>HOLD</span>
+          <span class="fluke-flag-clip" hidden>CLIP</span>
+        </div>
+      </div>
+      <div class="fluke-pair-readout">PROBES DOCKED \xB7 L-CLICK RED / R-CLICK BLK</div>
+      <div class="fluke-readout-row">
+        <div class="fluke-ghost">88.888</div>
+        <output class="fluke-val">\u2014 \u2014 \u2014</output>
+      </div>
+      ${bargraphHtml}
+    </div>
+
+    <!-- Fluke 87V Soft-Function Keys (Backlight, Hold, Log Reading) -->
+    <div class="fluke-soft-row">
+      <button type="button" ${attr}="fluke-light" class="fluke-soft-btn" title="Toggle Fluke 87V LCD Backlight">\u2600 LIGHT</button>
+      <button type="button" ${attr}="fluke-hold" class="fluke-soft-btn" title="Freeze current LCD reading">HOLD</button>
+      <button type="button" ${attr}="fluke-log" class="fluke-soft-btn fluke-log-btn" title="Stamp current probe reading to comparison log">\u{1F4CC} LOG</button>
+    </div>
+
+    <!-- Authentic Tactile Fluke 87V Rotary Range Selector Dial -->
+    <div class="fluke-rotary-wrap">
+      <div class="fluke-dial-row">
+        <button type="button" ${attr}="fluke-dc" class="dial-btn active">V/mV DC</button>
+        <button type="button" ${attr}="fluke-ohms" class="dial-btn">\u03A9 OHMS</button>
+        <button type="button" ${attr}="fluke-shield" class="dial-btn">50V M\u03A9</button>
+      </div>
+      <button type="button" ${attr}="fluke-cycle" class="fluke-knob" data-mode="dc" aria-label="Rotate Fluke range dial" title="Click to step rotary range dial (DC \u2192 \u03A9 \u2192 50V M\u03A9)">
+        <span class="fluke-knob-pointer"></span>
+        <span class="fluke-knob-cap"></span>
+      </button>
+    </div>
+
+    <!-- Draggable Probe Dock + Alligator Clip Lock -->
+    <div class="fluke-controls">
+      <button type="button" ${attr}="lead-red" data-drag-probe="red" class="lead-btn red-lead" title="Drag onto any brass screw, or Left-Click any screw">+V RED</button>
+      <button type="button" ${attr}="lead-black" data-drag-probe="black" class="lead-btn blk-lead" title="Drag onto any brass screw, or Right-Click any screw">COM BLK</button>
+      <button type="button" ${attr}="lead-clip" class="lead-btn clip-lead" title="Lock Black COM with alligator clip so every click walks Red +V">\u{1F4CE} CLIP</button>
+      <button type="button" ${attr}="lead-clear" class="lead-btn clr-lead" title="Lift & re-dock both test probes">CLR</button>
+    </div>
+
+    ${extraControlsHtml}
+
+    <!-- Molded Banana Jack Input Deck -->
+    <div class="fluke-jacks" aria-hidden="true">
+      <div class="fluke-jack"><span class="jack-hole"></span><small>mA/\xB5A</small></div>
+      <div class="fluke-jack jack-blk"><span class="jack-hole plugged"></span><small>COM</small></div>
+      <div class="fluke-jack jack-red"><span class="jack-hole plugged"></span><small>V \u03A9</small></div>
+    </div>
+
+    ${tipHtml ? `<p class="fluke-tip">${tipHtml}</p>` : ""}
+  </div>`;
+  }
+  function renderDockedLeadSvg(renderFlukeLeadSvg2, which, viewH) {
+    const isRed = which === "red";
+    return renderFlukeLeadSvg2({
+      which,
+      tx: isRed ? 566 : 532,
+      ty: Math.max(48, viewH - 76),
+      startX: isRed ? 578 : 540,
+      startY: viewH - 2,
+      color: isRed ? "#d9372a" : "#20262d",
+      darkColor: isRed ? "#74150e" : "#0b0e11",
+      hiColor: isRed ? "#ff8d82" : "#6b7785",
+      arcFlash: false
+    });
+  }
+  function renderAlligatorBadgeSvg(tx, ty) {
+    const f = (v) => v.toFixed(1);
+    return `<g class="fluke-gator-badge" pointer-events="none">
+    <circle cx="${f(tx)}" cy="${f(ty)}" r="12" fill="none" stroke="#ffd166" stroke-width="1.6" stroke-dasharray="3 2.5" opacity="0.9"/>
+    <rect x="${f(tx - 16)}" y="${f(ty - 21)}" width="32" height="12" rx="3" fill="#14181c" stroke="#ffd166" stroke-width="1"/>
+    <text x="${f(tx)}" y="${f(ty - 12.2)}" text-anchor="middle" fill="#ffd166" font-family="monospace" font-size="7.5" font-weight="800">CLIP</text>
+  </g>`;
+  }
+  function updateBenchWidgets(rootEl, {
+    attr,
+    cellNames,
+    activeCell,
+    flukeMode,
+    redPort,
+    blackPort,
+    clipCom,
+    backlightOn,
+    holdValue,
+    readingLog
+  }) {
+    if (!rootEl) return;
+    const badge = rootEl.querySelector(".probe-cell-badge");
+    if (badge) badge.textContent = cellNames[activeCell] || cellNames[0] || "C1";
+    const knob = rootEl.querySelector(".fluke-knob");
+    if (knob) knob.dataset.mode = flukeMode;
+    const lcd = rootEl.querySelector(".fluke-lcd");
+    if (lcd) {
+      lcd.classList.toggle("fluke-backlit", !!backlightOn);
+      lcd.classList.toggle("fluke-held", holdValue !== null);
+    }
+    const holdFlag = rootEl.querySelector(".fluke-flag-hold");
+    if (holdFlag) holdFlag.hidden = holdValue === null;
+    const clipFlag = rootEl.querySelector(".fluke-flag-clip");
+    if (clipFlag) clipFlag.hidden = !clipCom;
+    rootEl.querySelector(`[${attr}="fluke-light"]`)?.classList.toggle("active", !!backlightOn);
+    rootEl.querySelector(`[${attr}="fluke-hold"]`)?.classList.toggle("active", holdValue !== null);
+    rootEl.querySelector(`[${attr}="lead-clip"]`)?.classList.toggle("active", !!clipCom);
+    const pairReadout = rootEl.querySelector(".fluke-pair-readout");
+    if (pairReadout) {
+      if (redPort !== null || blackPort !== null) {
+        const rTxt = formatPortName(redPort, cellNames);
+        const bTxt = formatPortName(blackPort, cellNames);
+        pairReadout.textContent = `RED: ${rTxt}  \u2194  BLK: ${bTxt}`;
+      } else {
+        pairReadout.textContent = "L-CLICK RED \xB7 R-CLICK BLK \xB7 OR PICK PAIR";
+      }
+    }
+    let matchedPair = "";
+    if (redPort !== null && blackPort !== null) {
+      const c1 = Math.floor(redPort / 5);
+      const c2 = Math.floor(blackPort / 5);
+      const p1 = redPort % 5;
+      const p2 = blackPort % 5;
+      if (c1 === c2) {
+        for (const bp of BRIDGE_PAIRS) {
+          if (p1 === bp.red && p2 === bp.blk || p1 === bp.blk && p2 === bp.red) {
+            matchedPair = bp.id;
+            break;
+          }
+        }
+      } else if (p1 === 4 && p2 === 4) {
+        matchedPair = "drain";
+      }
+    }
+    rootEl.querySelectorAll(".probe-pair-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.pairId === matchedPair);
+    });
+    const chipsEl = rootEl.querySelector(".fluke-tape-chips");
+    if (chipsEl) {
+      if (!readingLog || readingLog.length === 0) {
+        chipsEl.innerHTML = `<span class="tape-empty">No readings logged yet \u2014 snap a pair or drag leads, then tap <b>LOG</b>.</span>`;
+      } else {
+        chipsEl.innerHTML = readingLog.map(
+          (entry, idx) => `<button type="button" class="tape-chip${entry.warn ? " warn" : ""}" ${attr}="log-recall-${idx}" title="Click to re-probe ${entry.pair}">
+              <span class="tc-pair">${entry.pair}</span>
+              <b class="tc-val">${entry.val}</b>
+            </button>`
+        ).join("");
+      }
+    }
+  }
+  function resolvePairPorts(pairId, cellIdx, totalCells) {
+    const safeCell = Math.max(0, Math.min(totalCells - 1, cellIdx));
+    if (pairId === "drain") {
+      const otherCell = (safeCell + 1) % totalCells;
+      return { red: safeCell * 5 + 4, black: otherCell * 5 + 4 };
+    }
+    const spec = BRIDGE_PAIRS.find((p) => p.id === pairId);
+    if (!spec) return null;
+    return { red: safeCell * 5 + spec.red, black: safeCell * 5 + spec.blk };
+  }
+
   // src/floor/physical.css
-  var physical_default = '/* Full-bleed gritty industrial field UI \u2014 cohesive across Floor Bay & 60-ft Truck Scale Yard */\n.pb-root {\n  position: fixed;\n  inset: 0;\n  background: #0b0d10;\n  color: #d8dde2;\n  font: 13px/1.4 system-ui, -apple-system, sans-serif;\n  overflow: hidden;\n  user-select: none;\n}\n.pb-viewport {\n  position: absolute;\n  inset: 0;\n}\n.pb-viewport canvas {\n  display: block;\n  width: 100%;\n  height: 100%;\n  cursor: grab;\n}\n.pb-viewport canvas:active {\n  cursor: grabbing;\n}\n\n/* Stamped Steel Top-Left Work Order Strip */\n.pb-top-left {\n  position: absolute;\n  top: 12px;\n  left: 12px;\n  max-width: min(580px, calc(100vw - 320px));\n  background: rgba(14, 17, 20, 0.88);\n  border: 1px solid #30373f;\n  border-left: 3px solid #ff9422;\n  border-radius: 6px;\n  padding: 9px 12px;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n  box-sizing: border-box;\n  z-index: 10;\n}\n.pb-brand-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.pb-ticket-toggle {\n  display: none;\n  margin-left: auto;\n  background: #232a32 !important;\n  border-color: #4a5560 !important;\n  color: #ffbe55 !important;\n  font-size: 10.5px !important;\n  padding: 3px 8px !important;\n  white-space: nowrap;\n}\n.pb-mute-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  padding: 2px 6px !important;\n  min-width: 28px;\n  min-height: 24px;\n  font-size: 12px !important;\n  line-height: 1;\n  background: #1a2026 !important;\n  border-color: #3a444e !important;\n  color: #d8dde2 !important;\n  flex-shrink: 0;\n}\n.pb-mute-btn:hover {\n  border-color: #ff9422 !important;\n  color: #fff !important;\n}\n.pb-mute-btn.is-muted {\n  background: #2c1918 !important;\n  border-color: #8c3d35 !important;\n  color: #ff9d94 !important;\n}\n/* Unified 3-Bay Switcher Pill Bar */\n.pb-bay-nav {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  margin-bottom: 6px;\n  padding: 2px;\n  background: #0d1115;\n  border: 1px solid #353f49;\n  border-radius: 5px;\n  box-sizing: border-box;\n}\n.pb-bay-nav button {\n  background: transparent;\n  border: 1px solid transparent;\n  border-radius: 3px;\n  padding: 4px 9px;\n  font: 800 11px "DejaVu Sans Mono", monospace;\n  color: #9ba7b2;\n  white-space: nowrap;\n}\n.pb-bay-nav button:hover {\n  color: #fff;\n  border-color: #4f5d6b;\n}\n.pb-bay-nav button.active {\n  background: #ff9422;\n  color: #111315;\n  border-color: #ff9422;\n}\n.pb-stencil-brand {\n  font: 900 14px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.08em;\n  color: #f0f3f6;\n}\n.pb-tag {\n  font: 700 11px "DejaVu Sans Mono", monospace;\n  padding: 2px 6px;\n  border-radius: 3px;\n  background: #1a2026;\n  border: 1px solid #333c45;\n  color: #ffbe55;\n  letter-spacing: 0.04em;\n}\n.pb-code-tag {\n  color: #e6ebf0;\n  border-color: #4f5963;\n}\n.pb-clock-tag {\n  color: #ff9422;\n}\n.pb-complaint {\n  margin: 6px 0 8px;\n  font-size: 12.5px;\n  color: #c7ced5;\n}\n.pb-top-btns {\n  display: flex;\n  gap: 5px;\n  flex-wrap: wrap;\n  align-items: center;\n}\n.pb-root button,\n.pb-root select {\n  background: #1b2025;\n  color: #d8dde2;\n  border: 1px solid #3b444d;\n  border-radius: 4px;\n  padding: 5px 9px;\n  font: 700 11.5px "DejaVu Sans Mono", monospace;\n  cursor: pointer;\n  letter-spacing: 0.02em;\n  transition: border-color 0.12s, background 0.12s;\n}\n.pb-root button:hover,\n.pb-root select:hover {\n  border-color: #ff9422;\n  color: #fff;\n}\n.pb-root button:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n.pb-root button.active,\n.pb-root button.pb-amber-btn {\n  background: #ff9422;\n  color: #111315;\n  border-color: #ff9422;\n}\n.pb-root button.pb-green-btn {\n  background: #1e4229;\n  border-color: #4a925c;\n  color: #c2f5ca;\n}\n.pb-root button.pb-green-btn:hover {\n  border-color: #8be278;\n  color: #fff;\n}\n\n/* Top-Right Brushed Stainless NEMA 4X DW-510 Indicator (True 7-Segment LED Glass) */\n.pb-nema {\n  position: absolute;\n  top: 12px;\n  right: 12px;\n  width: 286px;\n  padding: 10px 11px 9px;\n  border-radius: 8px;\n  background: linear-gradient(145deg, #626a71 0%, #98a0a6 18%, #525960 52%, #7f878d 82%, #474d53 100%);\n  border: 1px solid #22272b;\n  box-shadow:\n    inset 0 1px 0 rgba(255, 255, 255, 0.45),\n    0 10px 28px rgba(0, 0, 0, 0.72);\n  z-index: 12;\n}\n.pb-nema.nema-wide {\n  width: 304px;\n}\n.pb-nema.pb-ind-keys-collapsed .nema-keys {\n  display: none;\n}\n.nema-screw {\n  position: absolute;\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: radial-gradient(circle at 35% 35%, #dfe5ea, #3c4248);\n  border: 1px solid #1d2125;\n}\n.nema-screw.tl { top: 4px; left: 4px; }\n.nema-screw.tr { top: 4px; right: 4px; }\n.nema-screw.bl { bottom: 4px; left: 4px; }\n.nema-screw.br { bottom: 4px; right: 4px; }\n\n.nema-top {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  padding: 0 4px 5px;\n  font: 900 10px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.08em;\n  color: #121518;\n}\n.nema-mini-btn {\n  padding: 2px 6px !important;\n  font-size: 9.5px !important;\n  background: #20252a !important;\n  color: #d8dde2 !important;\n}\n.nema-glass {\n  position: relative;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 8px 9px;\n  border-radius: 5px;\n  background: linear-gradient(170deg, #0c0a09 0%, #171210 60%, #0d0a09 100%);\n  border: 3px solid #14171a;\n  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.95);\n  overflow: hidden;\n}\n.nema-glass::after {\n  content: "";\n  position: absolute;\n  inset: 0;\n  background: linear-gradient(125deg, rgba(255, 255, 255, 0.08) 0%, transparent 42%);\n  pointer-events: none;\n}\n.nema-leds {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  font: 800 8px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.06em;\n}\n.nema-leds span {\n  color: #31251e;\n}\n.nema-leds .led-zero.lit { color: #8be278; text-shadow: 0 0 6px #8be27899; }\n.nema-leds .led-stable.lit { color: #8be278; text-shadow: 0 0 6px #8be27899; }\n.nema-leds .led-motion.lit { color: #ff9422; text-shadow: 0 0 8px #ff9422cc; }\n.nema-leds .led-cal.lit { color: #ff5b4a; text-shadow: 0 0 7px #ff5b4acc; }\n\n.nema-digits {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 2px;\n  flex: 1;\n}\n.seg-char {\n  width: 24px;\n  height: 38px;\n}\n.nema-wide .seg-char {\n  width: 22px;\n  height: 36px;\n}\n.seg-off {\n  fill: #271a12;\n  opacity: 0.55;\n}\n.seg-on {\n  fill: #ff8c1a;\n  filter: drop-shadow(0 0 4px rgba(255, 140, 26, 0.85));\n}\n.nema-unit {\n  font: 800 10px "DejaVu Sans Mono", monospace;\n  color: #c97a32;\n  align-self: flex-end;\n  padding-bottom: 3px;\n}\n.nema-keys {\n  display: grid;\n  grid-template-columns: repeat(4, 1fr);\n  gap: 4px;\n  margin-top: 7px;\n  padding: 5px;\n  background: #171b1f;\n  border-radius: 5px;\n  border: 1px solid #2d343b;\n}\n.nema-keys button {\n  padding: 6px 2px;\n  font-size: 10px;\n  background: #232a31;\n  border-color: #3f4a54;\n}\n.nema-keys button.k-amber { border-color: #9e6220; color: #ffbe55; }\n.nema-keys button.k-green { background: #1c3a25; border-color: #3f7c4f; color: #b7f0bf; }\n.nema-keys button.k-red { background: #4a1e1b; border-color: #8f3a34; color: #ffb3ac; }\n.nema-keys button.sel { background: #ff9422; color: #111; }\n.nema-msg {\n  margin-top: 5px;\n  font: 700 10.5px "DejaVu Sans Mono", monospace;\n  color: #16191c;\n  min-height: 14px;\n  text-align: center;\n}\n\n/* Bottom Field Guidance + Tactile Tool Belt */\n.pb-hint-bar {\n  position: absolute;\n  left: 50%;\n  bottom: 98px;\n  transform: translateX(-50%);\n  max-width: min(780px, 94vw);\n  padding: 6px 14px;\n  border-radius: 4px;\n  background: rgba(14, 17, 20, 0.88);\n  border: 1px solid #353e47;\n  color: #e9d4ad;\n  font: 600 12px "DejaVu Sans Mono", monospace;\n  text-align: center;\n  pointer-events: none;\n  z-index: 9;\n}\n.pb-belt {\n  position: absolute;\n  left: 50%;\n  bottom: 12px;\n  transform: translateX(-50%);\n  max-width: 96vw;\n  background: rgba(14, 17, 20, 0.92);\n  border: 1px solid #333c45;\n  border-radius: 7px;\n  padding: 7px 10px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  align-items: center;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);\n  z-index: 12;\n}\n.belt-group,\n.belt-sub {\n  display: flex;\n  gap: 5px;\n  flex-wrap: wrap;\n  justify-content: center;\n  align-items: center;\n}\n.belt-btn kbd {\n  display: inline-block;\n  margin-right: 4px;\n  padding: 0 4px;\n  border-radius: 2px;\n  background: rgba(0, 0, 0, 0.35);\n  font: 800 10px monospace;\n}\n.sub-lbl {\n  font: 700 10.5px "DejaVu Sans Mono", monospace;\n  color: #8f9ba6;\n}\n.sub-sep {\n  color: #3f4852;\n}\n.sub-tip {\n  font: 600 11px "DejaVu Sans Mono", monospace;\n  color: #ffbe55;\n}\n\n/* Physical Hinged NEMA J-Box + Fluke 87V Multimeter Modal */\n.pb-jbox-modal {\n  position: absolute;\n  inset: 0;\n  background: rgba(7, 9, 12, 0.8);\n  backdrop-filter: blur(5px);\n  display: grid;\n  place-items: center;\n  padding: 14px;\n  z-index: 30;\n  overflow-y: auto;\n}\n.pb-jbox-modal[hidden] { display: none; }\n.jbox-card {\n  width: min(980px, 96vw);\n  max-height: 92dvh;\n  overflow-y: auto;\n  background: #171b1f;\n  border: 2px solid #4c5660;\n  border-radius: 8px;\n  padding: 14px 16px;\n  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);\n  box-sizing: border-box;\n}\n.jbox-header {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 10px;\n  flex-wrap: wrap;\n  padding-bottom: 10px;\n  border-bottom: 1px solid #2e353d;\n}\n.jbox-header small {\n  color: #ff9422;\n  font: 700 11px monospace;\n}\n.jbox-header h3 {\n  margin: 2px 0 0;\n  font-size: 15px;\n}\n.jbox-head-btns {\n  display: flex;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.jbox-pwr-btn {\n  background: #1c3a25 !important;\n  border-color: #468a58 !important;\n  color: #b7f0bf !important;\n}\n.jbox-pwr-btn.pwr-off {\n  background: #4a1e1b !important;\n  border-color: #b0463f !important;\n  color: #ffd0cc !important;\n}\n.jbox-stage {\n  display: grid;\n  grid-template-columns: minmax(0, 1.48fr) 278px;\n  gap: 14px;\n  margin-top: 12px;\n  align-items: stretch;\n}\n.jbox-pcb {\n  position: relative;\n  background: radial-gradient(circle at 20% 20%, #1c3125, #111d17);\n  border: 2px solid #2c4a38;\n  border-radius: 6px;\n  padding: 12px;\n  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.65);\n  touch-action: none;\n}\n.jbox-wires {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n  pointer-events: none;\n  z-index: 4;\n}\n.jbox-rows {\n  position: relative;\n  z-index: 2;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.pcb-ch {\n  display: grid;\n  grid-template-columns: 56px repeat(4, 1fr);\n  gap: 6px;\n  align-items: center;\n  padding: 6px 7px;\n  background: rgba(10, 16, 13, 0.72);\n  border: 1px solid #2b4435;\n  border-radius: 5px;\n}\n.pcb-ch.pcb-ch-5 {\n  grid-template-columns: 54px repeat(5, minmax(46px, 1fr)) 74px;\n}\n.ty-jbox-6 .pcb-ch.pcb-ch-5 {\n  padding: 4px 6px;\n  gap: 5px;\n}\n.ty-jbox-6 .jbox-rows {\n  gap: 5px;\n}\n.pcb-ch-lbl {\n  font: 800 11.5px "DejaVu Sans Mono", monospace;\n  color: #cfe0d5;\n}\n.pcb-term {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 3px;\n  padding: 6px 3px !important;\n  min-height: 48px;\n  background: #1a2420 !important;\n  border: 1px solid #354c40 !important;\n  touch-action: none;\n}\n.ty-jbox-6 .pcb-term {\n  min-height: 44px;\n  padding: 4px 2px !important;\n}\n.wire-lead {\n  width: 100%;\n  height: 4px;\n  border-radius: 2px;\n}\n.wire-red { background: #d94336; }\n.wire-blk { background: #262a2e; border: 1px solid #555; }\n.wire-grn { background: #3fa85c; }\n.wire-wht { background: #e8e4d8; }\n.wire-shld {\n  background: repeating-linear-gradient(45deg, #e5c43a 0 4px, #b8bec4 4px 8px);\n}\n.brass-screw {\n  position: relative;\n  width: 22px;\n  height: 22px;\n  border-radius: 50%;\n  background: linear-gradient(135deg, #d8b25a 43%, #3b2d12 45% 55%, #b68a32 57%);\n  border: 2px solid #7c5c1f;\n  transition: transform 0.14s, box-shadow 0.14s;\n}\n.brass-screw::after {\n  content: "";\n  position: absolute;\n  inset: -4px;\n  border-radius: 50%;\n  pointer-events: none;\n  opacity: 0;\n}\n.pcb-term.screw-loose .brass-screw {\n  border-color: #ff9422;\n  box-shadow: 0 0 10px rgba(255, 148, 34, 0.85);\n}\n.pcb-term.has-red { border-color: #e03e2d !important; box-shadow: inset 0 0 0 1px #e03e2d; }\n.pcb-term.has-blk { border-color: #fff !important; box-shadow: inset 0 0 0 1px #fff; }\n.pcb-term.contact-glint .brass-screw {\n  animation: screw-glint 0.34s ease-out;\n}\n.pcb-term.contact-glint .brass-screw::after {\n  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(255, 236, 179, 0.7) 35%, rgba(255, 255, 255, 0) 72%);\n  animation: glint-ring 0.34s ease-out;\n}\n.pcb-term.arc-overload {\n  border-color: #ff7b1c !important;\n  box-shadow: inset 0 0 12px rgba(255, 118, 24, 0.78), 0 0 14px rgba(255, 96, 16, 0.85) !important;\n  animation: term-arc-pulse 0.48s ease-out;\n}\n.pcb-term.arc-overload .brass-screw::after {\n  background: radial-gradient(circle, rgba(255, 244, 200, 0.98) 0%, rgba(255, 132, 24, 0.9) 42%, rgba(255, 64, 0, 0) 78%);\n  animation: arc-burst 0.48s ease-out;\n}\n\n@keyframes screw-glint {\n  0% { filter: brightness(2.2); transform: scale(1.12); box-shadow: 0 0 12px rgba(255, 248, 210, 0.95); }\n  55% { filter: brightness(1.35); transform: scale(1.03); box-shadow: 0 0 6px rgba(255, 224, 140, 0.55); }\n  100% { filter: brightness(1); transform: scale(1); box-shadow: none; }\n}\n@keyframes glint-ring {\n  0% { opacity: 1; transform: scale(0.55); }\n  100% { opacity: 0; transform: scale(1.65); }\n}\n@keyframes term-arc-pulse {\n  0% { background: #4a230b; }\n  25% { background: #6b2b0a; }\n  50% { background: #3d1c0c; }\n  100% { background: #1a2420; }\n}\n@keyframes arc-burst {\n  0% { opacity: 1; transform: scale(0.6); }\n  30% { opacity: 0.95; transform: scale(1.55); }\n  60% { opacity: 0.75; transform: scale(1.25); }\n  100% { opacity: 0; transform: scale(2.05); }\n}\n\n/* Blue Bourns JB4SS 25-Turn Trim Pot */\n.bourns-pot {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 2px;\n  padding: 4px;\n  background: #143354;\n  border: 1px solid #2b67a6;\n  border-radius: 4px;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);\n}\n.bourns-body {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  width: 100%;\n  padding: 0 2px;\n}\n.bourns-lbl {\n  font: 800 8.5px "DejaVu Sans Mono", monospace;\n  color: #a8d2ff;\n  letter-spacing: 0.04em;\n}\n.bourns-screw {\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: linear-gradient(135deg, #e7c56b 42%, #4a3712 45% 55%, #bf9238 58%);\n  border: 1px solid #8a6823;\n  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);\n  flex-shrink: 0;\n  will-change: transform;\n}\n.bourns-delta {\n  display: block;\n  width: 100%;\n  text-align: center;\n  font: 800 8.5px/1.15 "DejaVu Sans Mono", monospace;\n  color: #7da9d6;\n  background: rgba(8, 22, 38, 0.65);\n  border: 1px solid rgba(56, 116, 178, 0.45);\n  border-radius: 3px;\n  padding: 1px 2px;\n  letter-spacing: 0.02em;\n  white-space: nowrap;\n  box-sizing: border-box;\n  transition: color 0.15s, border-color 0.15s, background 0.15s;\n}\n.bourns-delta.nonzero {\n  color: #ffcf6e;\n  border-color: rgba(255, 166, 46, 0.72);\n  background: rgba(44, 28, 8, 0.72);\n}\n.bourns-delta.bump {\n  animation: bourns-delta-bump 0.24s ease-out;\n}\n@keyframes bourns-delta-bump {\n  0% { transform: scale(1.16); background: #ff9422; color: #111; border-color: #ffd38c; }\n  100% { transform: scale(1); }\n}\n.bourns-btns {\n  display: flex;\n  gap: 3px;\n  width: 100%;\n}\n.bourns-btns button {\n  flex: 1;\n  padding: 2px 0 !important;\n  min-height: 24px;\n  font-size: 12px !important;\n  background: #0d2238 !important;\n  border-color: #3477bd !important;\n  color: #d6ecff !important;\n}\n.bourns-btns button:hover {\n  background: #ff9422 !important;\n  color: #111 !important;\n  border-color: #ff9422 !important;\n}\n\n/* Rugged Fluke 87V Yellow Elastomer Holster */\n.fluke-body {\n  background: linear-gradient(160deg, #d49b1a, #b67e10);\n  border: 3px solid #2b2312;\n  border-radius: 12px;\n  padding: 12px;\n  color: #16181a;\n  display: flex;\n  flex-direction: column;\n  gap: 9px;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 20px rgba(0, 0, 0, 0.55);\n}\n.fluke-top {\n  display: flex;\n  justify-content: space-between;\n  font: 900 10px monospace;\n  letter-spacing: 0.06em;\n}\n.fluke-lcd {\n  position: relative;\n  background: #8e9a78;\n  border: 4px solid #242729;\n  border-radius: 5px;\n  padding: 9px 10px 7px;\n  text-align: right;\n  font-family: "DejaVu Sans Mono", monospace;\n  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.45);\n  transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;\n}\n.fluke-lcd.fluke-warn {\n  background: #d9826c;\n  border-color: #6b150e;\n}\n.fluke-lcd.arc-flash {\n  animation: fluke-arc-flash 0.48s ease-out;\n}\n@keyframes fluke-arc-flash {\n  0% { background: #ffb84d; border-color: #ff6a00; box-shadow: inset 0 0 18px rgba(255, 110, 0, 0.85), 0 0 18px rgba(255, 115, 0, 0.9); }\n  30% { background: #ff7e38; border-color: #ff3b00; box-shadow: inset 0 0 14px rgba(255, 92, 0, 0.75), 0 0 12px rgba(255, 100, 0, 0.7); }\n  100% { box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.45); }\n}\n.fluke-lcd small {\n  display: block;\n  text-align: left;\n  font-size: 9px;\n  font-weight: 800;\n  color: #252c1c;\n}\n.fluke-readout-row {\n  position: relative;\n  min-height: 28px;\n  margin-top: 1px;\n}\n.fluke-ghost {\n  position: absolute;\n  right: 0;\n  top: 50%;\n  transform: translateY(-50%);\n  font: 900 25px/1 monospace;\n  color: rgba(25, 32, 18, 0.12);\n  pointer-events: none;\n}\n.fluke-val {\n  position: relative;\n  display: block;\n  font: 900 22px/1.15 monospace;\n  color: #151c0f;\n  white-space: nowrap;\n}\n.fluke-lcd.fluke-warn .fluke-val {\n  font-size: 14.5px;\n  color: #2b0603;\n}\n\n/* Iconic Fluke 87V 33-Segment Fast Analog Bargraph */\n.fluke-bargraph {\n  margin-top: 6px;\n  padding-top: 5px;\n  border-top: 1px solid rgba(21, 28, 15, 0.24);\n  user-select: none;\n}\n.fluke-bar-track {\n  display: flex;\n  align-items: flex-end;\n  gap: 3px;\n  height: 15px;\n}\n.fluke-bar-neg,\n.fluke-bar-ol {\n  font: 900 10px/1 "DejaVu Sans Mono", monospace;\n  color: rgba(21, 28, 15, 0.16);\n  width: 9px;\n  text-align: center;\n  flex-shrink: 0;\n  padding-bottom: 1px;\n}\n.fluke-bar-neg.lit,\n.fluke-bar-ol.lit {\n  color: #151c0f;\n}\n.fluke-lcd.fluke-warn .fluke-bar-ol.lit {\n  color: #3a0602;\n}\n.fluke-bar-segs {\n  flex: 1;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: repeat(33, minmax(0, 1fr));\n  gap: 1px;\n  align-items: end;\n  height: 14px;\n}\n.fluke-bar-seg {\n  display: block;\n  height: 9px;\n  background: rgba(21, 28, 15, 0.13);\n  border-radius: 1px 1px 0 0;\n  transition: background-color 0.04s linear;\n}\n.fluke-bar-seg.major {\n  height: 13px;\n}\n.fluke-bar-seg.on {\n  background: #172010;\n}\n.fluke-lcd.fluke-warn .fluke-bar-seg.on {\n  background: #3d0904;\n}\n.fluke-bar-scale {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  margin-top: 2px;\n  padding: 0 11px;\n  font: 800 7.5px/1 "DejaVu Sans Mono", monospace;\n  color: rgba(21, 28, 15, 0.72);\n  letter-spacing: 0.03em;\n}\n.fluke-bar-range {\n  font-weight: 900;\n  color: #151c0f;\n}\n.fluke-lcd.fluke-warn .fluke-bar-range {\n  color: #3a0602;\n}\n.fluke-controls {\n  display: flex;\n  gap: 5px;\n}\n.fluke-dial-row,\n.fluke-screw-row {\n  display: flex;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n.fluke-dial-row button,\n.fluke-screw-row button {\n  flex: 1;\n  background: #23272b;\n  color: #e6eaee;\n  font-size: 10px;\n  padding: 7px 4px;\n  min-height: 36px;\n}\n.fluke-dial-row button.active {\n  background: #14171a;\n  border-color: #fff;\n  color: #ffbe55;\n}\n.fluke-screw-fix {\n  background: rgba(20, 22, 24, 0.2);\n  padding: 6px 7px;\n  border-radius: 6px;\n}\n.fluke-screw-fix small {\n  display: block;\n  font: 900 9px monospace;\n  color: #1c180f;\n  margin-bottom: 4px;\n}\n.fluke-controls .lead-btn {\n  flex: 1;\n  background: #23272b;\n  color: #eee;\n  cursor: grab;\n  min-height: 44px;\n  touch-action: none;\n}\n.fluke-controls .lead-btn:active {\n  cursor: grabbing;\n}\n.fluke-controls .red-lead.active {\n  background: #c93326;\n  border-color: #ff8c80;\n  color: #fff;\n}\n.fluke-controls .blk-lead.active {\n  background: #111;\n  border-color: #fff;\n  color: #fff;\n}\n.fluke-tip {\n  margin: 0;\n  font-size: 11px;\n  line-height: 1.42;\n  color: #1c180f;\n}\n\n/* Diegetic OEM H44 Spec Reference Modal */\n.pb-spec-modal {\n  position: absolute;\n  inset: 0;\n  background: rgba(7, 9, 12, 0.78);\n  backdrop-filter: blur(5px);\n  display: grid;\n  place-items: center;\n  padding: 16px;\n  z-index: 38;\n  overflow-y: auto;\n}\n.pb-spec-modal[hidden] { display: none; }\n.spec-card {\n  width: min(760px, 94vw);\n  max-height: 90dvh;\n  overflow-y: auto;\n  background: #15191d;\n  border: 2px solid #48535e;\n  border-top: 4px solid #ff9422;\n  border-radius: 8px;\n  padding: 16px 18px;\n  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.85);\n  box-sizing: border-box;\n}\n.spec-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 12px;\n  padding-bottom: 10px;\n  border-bottom: 1px solid #2b333b;\n}\n.spec-head small {\n  font: 700 10.5px "DejaVu Sans Mono", monospace;\n  color: #ff9422;\n}\n.spec-head h3 {\n  margin: 2px 0 0;\n  font-size: 17px;\n}\n.spec-grid {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 10px;\n  margin-top: 12px;\n}\n.spec-box {\n  background: #0f1317;\n  border: 1px solid #2a333c;\n  border-radius: 6px;\n  padding: 10px;\n}\n.spec-box h4 {\n  margin: 0 0 7px;\n  font: 800 10.5px "DejaVu Sans Mono", monospace;\n  color: #ffbe55;\n  letter-spacing: 0.05em;\n}\n.spec-table {\n  width: 100%;\n  border-collapse: collapse;\n  font: 11.5px/1.35 "DejaVu Sans Mono", monospace;\n}\n.spec-table th,\n.spec-table td {\n  text-align: left;\n  padding: 4px 5px;\n  border-bottom: 1px solid #20272e;\n  color: #d4dce3;\n  vertical-align: top;\n}\n.spec-table th {\n  color: #8f9ba6;\n  font-size: 10px;\n}\n.sw {\n  display: inline-block;\n  width: 11px;\n  height: 11px;\n  border-radius: 2px;\n  vertical-align: -1px;\n  margin-right: 4px;\n}\n.sw-red { background: #d94336; }\n.sw-blk { background: #1e2226; border: 1px solid #666; }\n.sw-grn { background: #3fa85c; }\n.sw-wht { background: #e8e4d8; }\n.sw-shld { background: repeating-linear-gradient(45deg, #e5c43a 0 3px, #b8bec4 3px 6px); }\n\n/* Collapsible Field Clipboard + Zachtronics Histograms + Path Diff */\n.pb-clipboard {\n  position: absolute;\n  left: 12px;\n  bottom: 132px;\n  width: min(410px, 94vw);\n  max-height: calc(100vh - 230px);\n  overflow-y: auto;\n  background: rgba(17, 20, 24, 0.95);\n  border: 1px solid #3c4650;\n  border-top: 4px solid #ff9422;\n  border-radius: 6px;\n  padding: 12px;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);\n  z-index: 15;\n}\n.pb-clipboard[hidden] { display: none; }\n.clip-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  font: 800 11.5px monospace;\n  color: #ffbe55;\n  margin-bottom: 8px;\n}\n.clip-table {\n  margin: 8px 0;\n}\n.clip-row {\n  display: grid;\n  grid-template-columns: 1fr 1fr 1fr;\n  text-align: right;\n  padding: 6px 4px;\n  border-bottom: 1px solid #293138;\n  font: 12.5px monospace;\n}\n.clip-row > :first-child { text-align: left; }\n.clip-row.cur { color: #ffbe55; background: rgba(255, 148, 34, 0.12); }\n.clip-coach {\n  padding: 8px 10px;\n  background: #1d241c;\n  border: 1px solid #4a6640;\n  border-radius: 5px;\n  margin-bottom: 8px;\n  font-size: 12px;\n}\n.clip-coach small { color: #9cd483; font-weight: 800; }\n.clip-coach p { margin: 4px 0 0; }\n.clip-score {\n  padding: 10px;\n  border-radius: 6px;\n  background: #16211b;\n  border: 1px solid #446b50;\n  margin-bottom: 10px;\n}\n.clip-verify-fail {\n  padding: 10px;\n  border-radius: 6px;\n  background: #291816;\n  border: 1px solid #8c3d35;\n  margin-bottom: 10px;\n  font-size: 12px;\n}\n.clip-verify-fail small {\n  color: #ff8e80;\n  font: 800 10.5px monospace;\n}\n.clip-verify-fail ul {\n  margin: 5px 0 0;\n  padding-left: 16px;\n  color: #f3c4be;\n}\n.clip-grade-row { display: flex; gap: 10px; align-items: center; }\n.clip-badge {\n  width: 44px;\n  height: 44px;\n  border-radius: 7px;\n  display: grid;\n  place-items: center;\n  font: 900 24px monospace;\n  background: #ff9422;\n  color: #111;\n  flex-shrink: 0;\n}\n.clip-badge.rank-A { background: #7eb865; color: #111; }\n.clip-badge.rank-B { background: #5c8bb8; color: #fff; }\n.clip-badge.rank-C { background: #e05245; color: #fff; }\n.clip-score h4 { margin: 2px 0; font-size: 15px; }\n.clip-meta { font: 700 11px monospace; color: #ffbe55; }\n.clip-root { margin: 8px 0 4px; font-size: 12px; }\n.clip-score ul { margin: 0 0 8px; padding-left: 16px; font-size: 11.5px; color: #c7d9ce; }\n\n/* Zachtronics-style 3-Axis Peer Histograms */\n.hist-section {\n  margin: 8px 0;\n  padding: 8px;\n  background: #0e1612;\n  border: 1px solid #2b4436;\n  border-radius: 5px;\n}\n.sec-kicker {\n  display: block;\n  font: 800 9.5px "DejaVu Sans Mono", monospace;\n  color: #8ab896;\n  margin-bottom: 6px;\n  letter-spacing: 0.05em;\n}\n.hist-row {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 8px;\n}\n.hist-card {\n  background: #14201a;\n  border: 1px solid #263d30;\n  border-radius: 4px;\n  padding: 5px 6px;\n}\n.hist-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  font: 700 10px "DejaVu Sans Mono", monospace;\n  margin-bottom: 5px;\n}\n.hist-head small { color: #8fa698; font-size: 9px; }\n.hist-head b { color: #ffbe55; }\n.hist-bars {\n  display: flex;\n  align-items: flex-end;\n  gap: 3px;\n  height: 36px;\n}\n.hist-col {\n  flex: 1;\n  height: 100%;\n  display: flex;\n  align-items: flex-end;\n}\n.hist-bar {\n  width: 100%;\n  background: #365745;\n  border-radius: 2px 2px 0 0;\n}\n.hist-bar.you {\n  background: #ff9422;\n  box-shadow: 0 0 8px rgba(255, 148, 34, 0.7);\n}\n\n/* Your Path vs. Optimal Master Path Diff */\n.path-diff {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 6px;\n  margin: 8px 0;\n}\n.path-col {\n  background: #0f1613;\n  border: 1px solid #293e32;\n  border-radius: 5px;\n  padding: 6px 7px;\n}\n.path-col.opt {\n  border-color: #4d6b3c;\n}\n.path-col small {\n  display: block;\n  font: 800 9px "DejaVu Sans Mono", monospace;\n  color: #93ad9c;\n  margin-bottom: 4px;\n}\n.path-col.opt small {\n  color: #a8df89;\n}\n.path-col ol {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  font: 10.5px/1.35 "DejaVu Sans Mono", monospace;\n  color: #cddad2;\n}\n.path-col li {\n  margin-bottom: 2px;\n}\n.path-col li span {\n  color: #ff9422;\n  font-weight: 800;\n}\n\n.clip-btn-row,\n.clip-form { display: flex; gap: 6px; margin-top: 8px; }\n.clip-btn-row button { flex: 1; }\n.clip-form input,\n.splash-code-row input {\n  flex: 1;\n  min-width: 0;\n  padding: 6px 8px;\n  background: #0f1215;\n  border: 1px solid #3c4650;\n  border-radius: 4px;\n  color: #f0f3f6;\n  font: 600 12px monospace;\n}\n.clip-saved { margin-top: 6px; font: 700 11.5px monospace; color: #9cd483; }\n.clip-board {\n  margin-top: 8px;\n  padding-top: 6px;\n  border-top: 1px solid #2e4838;\n  font: 11.5px monospace;\n}\n.clip-board > div,\n.splash-board > div {\n  display: flex;\n  justify-content: space-between;\n  padding: 3px 0;\n}\n\n/* Stamped-Metal Dispatch Overlay */\n.pb-splash {\n  position: absolute;\n  inset: 0;\n  background: rgba(8, 10, 13, 0.72);\n  backdrop-filter: blur(6px);\n  display: grid;\n  place-items: center;\n  padding: 16px;\n  z-index: 40;\n}\n.pb-splash[hidden] { display: none; }\n.splash-panel {\n  width: min(590px, 94vw);\n  max-height: 90dvh;\n  overflow-y: auto;\n  background: #13171b;\n  border: 1px solid #3c4650;\n  border-top: 4px solid #ff9422;\n  border-radius: 8px;\n  padding: 22px 24px;\n  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);\n  box-sizing: border-box;\n}\n.splash-top {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  margin-bottom: 10px;\n}\n.splash-panel h1 {\n  margin: 0 0 8px;\n  font-size: clamp(22px, 3vw, 29px);\n  letter-spacing: -0.02em;\n}\n.splash-panel p {\n  margin: 0 0 16px;\n  color: #b4bec7;\n  font-size: 13.5px;\n  line-height: 1.5;\n}\n.splash-grid {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 8px;\n}\n.splash-grid button {\n  padding: 11px 10px;\n  font-size: 12px;\n}\n.splash-primary {\n  background: #ff9422 !important;\n  color: #111315 !important;\n  border-color: #ff9422 !important;\n}\n.splash-code-row {\n  display: flex;\n  gap: 6px;\n  margin-top: 10px;\n}\n.splash-board {\n  margin-top: 14px;\n  padding: 10px 12px;\n  background: #0e1114;\n  border: 1px solid #2a323a;\n  border-radius: 5px;\n  font: 12px monospace;\n}\n.splash-board small {\n  display: block;\n  margin-bottom: 6px;\n  color: #ffbe55;\n}\n.rank-pill {\n  display: inline-block;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #ff9422;\n  color: #111;\n}\n.splash-foot {\n  margin-top: 12px;\n  display: flex;\n  gap: 6px;\n  justify-content: flex-end;\n  flex-wrap: wrap;\n}\n.splash-dismiss {\n  background: transparent !important;\n  border-color: transparent !important;\n  color: #8b96a0 !important;\n}\n\n/* Tablet & Small Laptop Cushion (769px \u2013 899px) */\n@media (max-width: 899px) {\n  .pb-top-left {\n    max-width: calc(100vw - 266px);\n    padding: 8px 10px;\n  }\n  .pb-nema,\n  .pb-nema.nema-wide {\n    width: 236px;\n    padding: 8px 9px;\n    box-sizing: border-box;\n  }\n  .seg-char,\n  .nema-wide .seg-char {\n    width: 18px;\n    height: 30px;\n  }\n  .jbox-stage {\n    grid-template-columns: 1fr;\n  }\n  .spec-grid {\n    grid-template-columns: 1fr;\n  }\n}\n\n/* Mobile & Tablet Portrait Ergonomics (<= 768px) */\n@media (max-width: 768px) {\n  .pb-ticket-toggle {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n  }\n  .pb-top-left {\n    top: 8px;\n    left: 8px;\n    max-width: calc(100vw - 234px);\n    padding: 7px 9px;\n    z-index: 16;\n  }\n  .pb-top-left:not(.pb-mobile-collapsed) {\n    max-width: calc(100vw - 16px);\n    z-index: 24;\n  }\n  .pb-top-left.pb-mobile-collapsed .pb-complaint,\n  .pb-top-left.pb-mobile-collapsed .pb-top-btns,\n  .pb-top-left.pb-mobile-collapsed .pb-site-tag {\n    display: none;\n  }\n  .pb-complaint {\n    font-size: 12px;\n    margin: 6px 0 7px;\n  }\n  .pb-top-btns {\n    gap: 5px;\n  }\n  .pb-top-btns button,\n  .pb-top-btns select {\n    min-height: 40px;\n    padding: 6px 9px;\n    font-size: 11px;\n  }\n\n  /* Slim Top-Right DW-510 Indicator (Keypad Collapsed by Default) */\n  .pb-nema,\n  .pb-nema.nema-wide {\n    top: 8px;\n    right: 8px;\n    bottom: auto;\n    width: 212px;\n    padding: 6px 8px;\n    box-sizing: border-box;\n    z-index: 15;\n  }\n  .pb-nema:not(.pb-ind-keys-collapsed) {\n    z-index: 22;\n  }\n  .pb-nema.pb-ind-keys-collapsed .nema-msg {\n    display: none;\n  }\n  .nema-top {\n    padding: 0 2px 4px;\n    font-size: 9px;\n    gap: 4px;\n  }\n  .nema-top span {\n    overflow: hidden;\n    text-overflow: ellipsis;\n    white-space: nowrap;\n    min-width: 0;\n  }\n  .nema-mini-btn {\n    min-height: 28px !important;\n    padding: 2px 7px !important;\n    font-size: 9.5px !important;\n    flex-shrink: 0;\n  }\n  .nema-glass {\n    padding: 5px 6px;\n    gap: 4px;\n    border-width: 2px;\n  }\n  .nema-leds {\n    font-size: 7px;\n    gap: 1px;\n  }\n  .seg-char,\n  .nema-wide .seg-char {\n    width: 16px;\n    height: 27px;\n  }\n  .nema-unit {\n    font-size: 9px;\n    padding-bottom: 1px;\n  }\n  .nema-keys {\n    margin-top: 5px;\n    padding: 4px;\n    gap: 4px;\n  }\n  .nema-keys button {\n    min-height: 38px;\n    font-size: 10px;\n  }\n\n  .pb-hint-bar {\n    display: none;\n  }\n\n  /* Compact Horizontally Scrollable Bottom Touch Dock (<= 18% viewport height) */\n  .pb-belt {\n    left: 8px;\n    right: 8px;\n    bottom: max(8px, env(safe-area-inset-bottom));\n    transform: none;\n    max-width: none;\n    width: auto;\n    padding: 6px 8px;\n    gap: 5px;\n    align-items: stretch;\n    box-sizing: border-box;\n  }\n  .belt-group,\n  .belt-sub {\n    flex-wrap: nowrap;\n    justify-content: flex-start;\n    overflow-x: auto;\n    -webkit-overflow-scrolling: touch;\n    gap: 5px;\n    scrollbar-width: none;\n  }\n  .belt-group::-webkit-scrollbar,\n  .belt-sub::-webkit-scrollbar {\n    display: none;\n  }\n  .belt-group button,\n  .belt-sub button {\n    flex: 0 0 auto;\n    white-space: nowrap;\n    min-height: 42px;\n    padding: 6px 10px;\n    font-size: 11px;\n  }\n  .belt-btn kbd {\n    display: none;\n  }\n  .sub-lbl,\n  .sub-sep {\n    flex: 0 0 auto;\n    white-space: nowrap;\n  }\n\n  /* Stacked J-Box + Fluke 87V Modal (Zero Horizontal Clipping) */\n  .pb-jbox-modal {\n    padding: 8px;\n    place-items: start center;\n  }\n  .jbox-card {\n    width: 96vw;\n    max-width: calc(100vw - 16px);\n    max-height: 92dvh;\n    overflow-y: auto;\n    overflow-x: hidden;\n    padding: 10px 11px;\n  }\n  .jbox-header {\n    gap: 6px;\n    padding-bottom: 8px;\n  }\n  .jbox-header small {\n    font-size: 9.5px;\n    display: block;\n  }\n  .jbox-header h3 {\n    font-size: 13px;\n  }\n  .jbox-head-btns {\n    gap: 5px;\n    width: 100%;\n  }\n  .jbox-head-btns button {\n    min-height: 40px;\n    padding: 5px 9px;\n    font-size: 10.5px;\n  }\n  .jbox-stage {\n    grid-template-columns: 1fr;\n    gap: 10px;\n    margin-top: 8px;\n  }\n  .jbox-pcb {\n    padding: 8px 7px;\n    touch-action: none;\n    box-sizing: border-box;\n    overflow: hidden;\n  }\n  .jbox-rows {\n    gap: 5px;\n  }\n  .pcb-ch.pcb-ch-5 {\n    grid-template-columns: 44px repeat(5, minmax(0, 1fr)) 62px;\n    gap: 4px;\n    padding: 5px 5px;\n    box-sizing: border-box;\n  }\n  .pcb-term {\n    min-width: 0;\n    min-height: 46px;\n    padding: 4px 2px !important;\n    touch-action: none;\n  }\n  .fluke-body {\n    padding: 10px;\n    gap: 7px;\n    box-sizing: border-box;\n  }\n  .fluke-dial-row button,\n  .fluke-controls .lead-btn {\n    min-height: 44px;\n    font-size: 11px;\n  }\n  .fluke-screw-row button {\n    min-height: 40px;\n    font-size: 10.5px;\n  }\n\n  /* OEM Spec, Scorecard Clipboard & Splash Modals Fit Inside 94vw x 90dvh */\n  .pb-spec-modal,\n  .pb-splash {\n    padding: 10px;\n  }\n  .spec-card {\n    width: 94vw;\n    max-height: 90dvh;\n    padding: 12px;\n  }\n  .spec-head h3 {\n    font-size: 15px;\n  }\n  .spec-head button {\n    min-height: 40px;\n    flex-shrink: 0;\n  }\n  .spec-grid,\n  .splash-grid,\n  .path-diff {\n    grid-template-columns: 1fr;\n  }\n  .spec-table {\n    font-size: 11px;\n  }\n  .splash-panel {\n    width: 94vw;\n    max-height: 90dvh;\n    padding: 15px 14px;\n  }\n  .splash-grid button,\n  .splash-code-row button,\n  .splash-foot button {\n    min-height: 44px;\n  }\n  .pb-clipboard {\n    top: 50%;\n    left: 50%;\n    bottom: auto;\n    transform: translate(-50%, -50%);\n    width: 94vw;\n    max-width: 440px;\n    max-height: 90dvh;\n    overflow-y: auto;\n    padding: 12px;\n    box-sizing: border-box;\n    box-shadow: 0 22px 64px rgba(0, 0, 0, 0.9);\n    z-index: 35;\n  }\n  .clip-btn-row button,\n  .clip-form button,\n  .clip-head button {\n    min-height: 42px;\n  }\n}\n\n/* Portrait Phone Precision (<= 480px \u2014 e.g. 390x844 iPhone / Android) */\n@media (max-width: 480px) {\n  .pb-top-left {\n    top: 8px;\n    left: 8px;\n    right: 8px;\n    max-width: none;\n    padding: 6px 8px;\n  }\n  .pb-brand-row {\n    flex-wrap: nowrap;\n    gap: 4px;\n  }\n  .pb-stencil-brand {\n    font-size: 11.5px;\n    white-space: nowrap;\n    overflow: hidden;\n    text-overflow: ellipsis;\n    min-width: 0;\n  }\n  .pb-code-tag,\n  .pb-clock-tag {\n    font-size: 10px;\n    padding: 2px 5px;\n    white-space: nowrap;\n    flex-shrink: 0;\n  }\n  .pb-ticket-toggle {\n    min-height: 30px;\n    padding: 3px 8px !important;\n    font-size: 10px !important;\n    flex-shrink: 0;\n  }\n  .pb-mute-btn {\n    min-height: 28px;\n    min-width: 28px;\n    padding: 2px 5px !important;\n    font-size: 11px !important;\n  }\n  .pb-bay-nav {\n    display: grid;\n    grid-template-columns: repeat(3, 1fr);\n    width: 100%;\n    margin-bottom: 5px;\n    padding: 2px;\n    gap: 2px;\n  }\n  .pb-bay-nav button {\n    min-height: 32px;\n    padding: 4px 2px;\n    font-size: 10.5px;\n    text-align: center;\n  }\n\n  /* Slim Glowing LED Indicator Tucked Cleanly Below Top Header on Right */\n  .pb-nema,\n  .pb-nema.nema-wide {\n    top: 100px;\n    right: 8px;\n    width: 192px;\n    padding: 6px 7px;\n  }\n  .nema-glass {\n    padding: 4px 6px;\n    gap: 4px;\n  }\n  .nema-leds {\n    font-size: 6.5px;\n  }\n  .seg-char,\n  .nema-wide .seg-char {\n    width: 14px;\n    height: 24px;\n  }\n  .nema-unit {\n    font-size: 8.5px;\n  }\n\n  /* Compact Bottom Touch Tray (~104px = 12.3% of 844px phone height) */\n  .pb-belt {\n    left: 6px;\n    right: 6px;\n    bottom: max(6px, env(safe-area-inset-bottom));\n    padding: 5px 7px;\n    gap: 4px;\n  }\n  .belt-group button {\n    min-height: 42px;\n    padding: 5px 10px;\n    font-size: 11px;\n  }\n  .belt-sub button {\n    min-height: 40px;\n    padding: 5px 9px;\n    font-size: 11px;\n  }\n  .sub-lbl {\n    font-size: 9.5px;\n  }\n\n  /* Zero-Overflow J-Box Terminal Grid + Fluke 87V on 390px Portrait */\n  .jbox-card {\n    width: calc(100vw - 12px);\n    max-width: calc(100vw - 12px);\n    padding: 9px 8px;\n  }\n  .jbox-pcb {\n    padding: 6px 5px;\n  }\n  .pcb-ch.pcb-ch-5 {\n    grid-template-columns: 34px repeat(5, minmax(0, 1fr)) 54px;\n    gap: 3px;\n    padding: 4px 4px;\n  }\n  .pcb-ch-lbl {\n    font-size: 9px;\n    line-height: 1.1;\n    text-align: center;\n    word-break: break-word;\n  }\n  .pcb-term {\n    min-height: 46px;\n    padding: 4px 1px !important;\n    gap: 2px;\n  }\n  .pcb-term small {\n    font-size: 8.5px;\n    white-space: nowrap;\n  }\n  .brass-screw {\n    width: 19px;\n    height: 19px;\n  }\n  .bourns-pot {\n    padding: 3px 2px;\n    gap: 2px;\n  }\n  .bourns-lbl {\n    font-size: 7.5px;\n  }\n  .bourns-screw {\n    width: 12px;\n    height: 12px;\n  }\n  .bourns-delta {\n    font-size: 7.5px;\n    padding: 1px;\n  }\n  .bourns-btns button {\n    min-height: 26px;\n    font-size: 12px !important;\n    padding: 0 !important;\n  }\n  .fluke-lcd {\n    padding: 7px 8px 6px;\n  }\n  .fluke-readout-row {\n    min-height: 24px;\n  }\n  .fluke-val {\n    font-size: 19px;\n  }\n  .fluke-lcd.fluke-warn .fluke-val {\n    font-size: 13px;\n  }\n  .fluke-ghost {\n    font-size: 21px;\n  }\n  .fluke-bar-scale {\n    padding: 0 9px;\n    font-size: 7px;\n  }\n  .fluke-tip {\n    font-size: 10px;\n  }\n  .hist-row {\n    gap: 5px;\n  }\n  .hist-card {\n    padding: 4px;\n  }\n  .hist-head {\n    font-size: 9px;\n  }\n}\n';
+  var physical_default = '/* Full-bleed gritty industrial field UI \u2014 cohesive across Floor Bay & 60-ft Truck Scale Yard */\n.pb-root {\n  position: fixed;\n  inset: 0;\n  background: #0b0d10;\n  color: #d8dde2;\n  font: 13px/1.4 system-ui, -apple-system, sans-serif;\n  overflow: hidden;\n  user-select: none;\n}\n.pb-viewport {\n  position: absolute;\n  inset: 0;\n}\n.pb-viewport canvas {\n  display: block;\n  width: 100%;\n  height: 100%;\n  cursor: grab;\n}\n.pb-viewport canvas:active {\n  cursor: grabbing;\n}\n\n/* Stamped Steel Top-Left Work Order Strip */\n.pb-top-left {\n  position: absolute;\n  top: 12px;\n  left: 12px;\n  max-width: min(580px, calc(100vw - 320px));\n  background: rgba(14, 17, 20, 0.88);\n  border: 1px solid #30373f;\n  border-left: 3px solid #ff9422;\n  border-radius: 6px;\n  padding: 9px 12px;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);\n  box-sizing: border-box;\n  z-index: 10;\n}\n.pb-brand-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.pb-ticket-toggle {\n  display: none;\n  margin-left: auto;\n  background: #232a32 !important;\n  border-color: #4a5560 !important;\n  color: #ffbe55 !important;\n  font-size: 10.5px !important;\n  padding: 3px 8px !important;\n  white-space: nowrap;\n}\n.pb-mute-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  padding: 2px 6px !important;\n  min-width: 28px;\n  min-height: 24px;\n  font-size: 12px !important;\n  line-height: 1;\n  background: #1a2026 !important;\n  border-color: #3a444e !important;\n  color: #d8dde2 !important;\n  flex-shrink: 0;\n}\n.pb-mute-btn:hover {\n  border-color: #ff9422 !important;\n  color: #fff !important;\n}\n.pb-mute-btn.is-muted {\n  background: #2c1918 !important;\n  border-color: #8c3d35 !important;\n  color: #ff9d94 !important;\n}\n/* Unified 3-Bay Switcher Pill Bar */\n.pb-bay-nav {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  margin-bottom: 6px;\n  padding: 2px;\n  background: #0d1115;\n  border: 1px solid #353f49;\n  border-radius: 5px;\n  box-sizing: border-box;\n}\n.pb-bay-nav button {\n  background: transparent;\n  border: 1px solid transparent;\n  border-radius: 3px;\n  padding: 4px 9px;\n  font: 800 11px "DejaVu Sans Mono", monospace;\n  color: #9ba7b2;\n  white-space: nowrap;\n}\n.pb-bay-nav button:hover {\n  color: #fff;\n  border-color: #4f5d6b;\n}\n.pb-bay-nav button.active {\n  background: #ff9422;\n  color: #111315;\n  border-color: #ff9422;\n}\n.pb-stencil-brand {\n  font: 900 14px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.08em;\n  color: #f0f3f6;\n}\n.pb-tag {\n  font: 700 11px "DejaVu Sans Mono", monospace;\n  padding: 2px 6px;\n  border-radius: 3px;\n  background: #1a2026;\n  border: 1px solid #333c45;\n  color: #ffbe55;\n  letter-spacing: 0.04em;\n}\n.pb-code-tag {\n  color: #e6ebf0;\n  border-color: #4f5963;\n}\n.pb-clock-tag {\n  color: #ff9422;\n}\n.pb-complaint {\n  margin: 6px 0 8px;\n  font-size: 12.5px;\n  color: #c7ced5;\n}\n.pb-top-btns {\n  display: flex;\n  gap: 5px;\n  flex-wrap: wrap;\n  align-items: center;\n}\n.pb-root button,\n.pb-root select {\n  background: #1b2025;\n  color: #d8dde2;\n  border: 1px solid #3b444d;\n  border-radius: 4px;\n  padding: 5px 9px;\n  font: 700 11.5px "DejaVu Sans Mono", monospace;\n  cursor: pointer;\n  letter-spacing: 0.02em;\n  transition: border-color 0.12s, background 0.12s;\n}\n.pb-root button:hover,\n.pb-root select:hover {\n  border-color: #ff9422;\n  color: #fff;\n}\n.pb-root button:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n.pb-root button.active,\n.pb-root button.pb-amber-btn {\n  background: #ff9422;\n  color: #111315;\n  border-color: #ff9422;\n}\n.pb-root button.pb-green-btn {\n  background: #1e4229;\n  border-color: #4a925c;\n  color: #c2f5ca;\n}\n.pb-root button.pb-green-btn:hover {\n  border-color: #8be278;\n  color: #fff;\n}\n\n/* Top-Right Brushed Stainless NEMA 4X DW-510 Indicator (True 7-Segment LED Glass) */\n.pb-nema {\n  position: absolute;\n  top: 12px;\n  right: 12px;\n  width: 286px;\n  padding: 10px 11px 9px;\n  border-radius: 8px;\n  background: linear-gradient(145deg, #626a71 0%, #98a0a6 18%, #525960 52%, #7f878d 82%, #474d53 100%);\n  border: 1px solid #22272b;\n  box-shadow:\n    inset 0 1px 0 rgba(255, 255, 255, 0.45),\n    0 10px 28px rgba(0, 0, 0, 0.72);\n  z-index: 12;\n}\n.pb-nema.nema-wide {\n  width: 304px;\n}\n.pb-nema.pb-ind-keys-collapsed .nema-keys {\n  display: none;\n}\n.nema-screw {\n  position: absolute;\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: radial-gradient(circle at 35% 35%, #dfe5ea, #3c4248);\n  border: 1px solid #1d2125;\n}\n.nema-screw.tl { top: 4px; left: 4px; }\n.nema-screw.tr { top: 4px; right: 4px; }\n.nema-screw.bl { bottom: 4px; left: 4px; }\n.nema-screw.br { bottom: 4px; right: 4px; }\n\n.nema-top {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  padding: 0 4px 5px;\n  font: 900 10px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.08em;\n  color: #121518;\n}\n.nema-mini-btn {\n  padding: 2px 6px !important;\n  font-size: 9.5px !important;\n  background: #20252a !important;\n  color: #d8dde2 !important;\n}\n.nema-glass {\n  position: relative;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 8px 9px;\n  border-radius: 5px;\n  background: linear-gradient(170deg, #0c0a09 0%, #171210 60%, #0d0a09 100%);\n  border: 3px solid #14171a;\n  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.95);\n  overflow: hidden;\n}\n.nema-glass::after {\n  content: "";\n  position: absolute;\n  inset: 0;\n  background: linear-gradient(125deg, rgba(255, 255, 255, 0.08) 0%, transparent 42%);\n  pointer-events: none;\n}\n.nema-leds {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  font: 800 8px "DejaVu Sans Mono", monospace;\n  letter-spacing: 0.06em;\n}\n.nema-leds span {\n  color: #31251e;\n}\n.nema-leds .led-zero.lit { color: #8be278; text-shadow: 0 0 6px #8be27899; }\n.nema-leds .led-stable.lit { color: #8be278; text-shadow: 0 0 6px #8be27899; }\n.nema-leds .led-motion.lit { color: #ff9422; text-shadow: 0 0 8px #ff9422cc; }\n.nema-leds .led-cal.lit { color: #ff5b4a; text-shadow: 0 0 7px #ff5b4acc; }\n\n.nema-digits {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  gap: 2px;\n  flex: 1;\n}\n.seg-char {\n  width: 24px;\n  height: 38px;\n}\n.nema-wide .seg-char {\n  width: 22px;\n  height: 36px;\n}\n.seg-off {\n  fill: #271a12;\n  opacity: 0.55;\n}\n.seg-on {\n  fill: #ff8c1a;\n  filter: drop-shadow(0 0 4px rgba(255, 140, 26, 0.85));\n}\n.nema-unit {\n  font: 800 10px "DejaVu Sans Mono", monospace;\n  color: #c97a32;\n  align-self: flex-end;\n  padding-bottom: 3px;\n}\n.nema-keys {\n  display: grid;\n  grid-template-columns: repeat(4, 1fr);\n  gap: 4px;\n  margin-top: 7px;\n  padding: 5px;\n  background: #171b1f;\n  border-radius: 5px;\n  border: 1px solid #2d343b;\n}\n.nema-keys button {\n  padding: 6px 2px;\n  font-size: 10px;\n  background: #232a31;\n  border-color: #3f4a54;\n}\n.nema-keys button.k-amber { border-color: #9e6220; color: #ffbe55; }\n.nema-keys button.k-green { background: #1c3a25; border-color: #3f7c4f; color: #b7f0bf; }\n.nema-keys button.k-red { background: #4a1e1b; border-color: #8f3a34; color: #ffb3ac; }\n.nema-keys button.sel { background: #ff9422; color: #111; }\n.nema-msg {\n  margin-top: 5px;\n  font: 700 10.5px "DejaVu Sans Mono", monospace;\n  color: #16191c;\n  min-height: 14px;\n  text-align: center;\n}\n\n/* Bottom Field Guidance + Tactile Tool Belt */\n.pb-hint-bar {\n  position: absolute;\n  left: 50%;\n  bottom: 98px;\n  transform: translateX(-50%);\n  max-width: min(780px, 94vw);\n  padding: 6px 14px;\n  border-radius: 4px;\n  background: rgba(14, 17, 20, 0.88);\n  border: 1px solid #353e47;\n  color: #e9d4ad;\n  font: 600 12px "DejaVu Sans Mono", monospace;\n  text-align: center;\n  pointer-events: none;\n  z-index: 9;\n}\n.pb-belt {\n  position: absolute;\n  left: 50%;\n  bottom: 12px;\n  transform: translateX(-50%);\n  max-width: 96vw;\n  background: rgba(14, 17, 20, 0.92);\n  border: 1px solid #333c45;\n  border-radius: 7px;\n  padding: 7px 10px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  align-items: center;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);\n  z-index: 12;\n}\n.belt-group,\n.belt-sub {\n  display: flex;\n  gap: 5px;\n  flex-wrap: wrap;\n  justify-content: center;\n  align-items: center;\n}\n.belt-btn kbd {\n  display: inline-block;\n  margin-right: 4px;\n  padding: 0 4px;\n  border-radius: 2px;\n  background: rgba(0, 0, 0, 0.35);\n  font: 800 10px monospace;\n}\n.sub-lbl {\n  font: 700 10.5px "DejaVu Sans Mono", monospace;\n  color: #8f9ba6;\n}\n.sub-sep {\n  color: #3f4852;\n}\n.sub-tip {\n  font: 600 11px "DejaVu Sans Mono", monospace;\n  color: #ffbe55;\n}\n\n/* Physical Hinged NEMA J-Box + Fluke 87V Multimeter Modal */\n.pb-jbox-modal {\n  position: absolute;\n  inset: 0;\n  background: rgba(7, 9, 12, 0.8);\n  backdrop-filter: blur(5px);\n  display: grid;\n  place-items: center;\n  padding: 14px;\n  z-index: 30;\n  overflow-y: auto;\n}\n.pb-jbox-modal[hidden] { display: none; }\n.jbox-card {\n  width: min(980px, 96vw);\n  max-height: 92dvh;\n  overflow-y: auto;\n  background: #171b1f;\n  border: 2px solid #4c5660;\n  border-radius: 8px;\n  padding: 14px 16px;\n  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);\n  box-sizing: border-box;\n}\n.jbox-header {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 10px;\n  flex-wrap: wrap;\n  padding-bottom: 10px;\n  border-bottom: 1px solid #2e353d;\n}\n.jbox-header small {\n  color: #ff9422;\n  font: 700 11px monospace;\n}\n.jbox-header h3 {\n  margin: 2px 0 0;\n  font-size: 15px;\n}\n.jbox-head-btns {\n  display: flex;\n  gap: 6px;\n  flex-wrap: wrap;\n}\n.jbox-pwr-btn {\n  background: #1c3a25 !important;\n  border-color: #468a58 !important;\n  color: #b7f0bf !important;\n}\n.jbox-pwr-btn.pwr-off {\n  background: #4a1e1b !important;\n  border-color: #b0463f !important;\n  color: #ffd0cc !important;\n}\n.jbox-stage {\n  display: grid;\n  grid-template-columns: minmax(0, 1.54fr) 294px;\n  gap: 14px;\n  margin-top: 10px;\n  align-items: stretch;\n}\n.jbox-pcb-col {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  min-width: 0;\n}\n.fluke-probe-bar {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n  padding: 6px 8px;\n  background: #141a1e;\n  border: 1px solid #303b45;\n  border-radius: 6px;\n}\n.probe-cell-step {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  background: #0d1216;\n  border: 1px solid #3c4a56;\n  border-radius: 4px;\n  padding: 2px;\n}\n.probe-cell-step button {\n  min-width: 28px;\n  min-height: 28px;\n  padding: 2px 6px !important;\n  font-size: 11px !important;\n  background: #1d262e !important;\n  border-color: #3a4956 !important;\n}\n.probe-cell-step button:hover {\n  background: #ff9422 !important;\n  color: #111 !important;\n}\n.probe-cell-badge {\n  min-width: 44px;\n  text-align: center;\n  font: 900 11.5px "DejaVu Sans Mono", monospace;\n  color: #ffbe55;\n  letter-spacing: 0.05em;\n  padding: 0 4px;\n}\n.probe-pair-btns {\n  display: flex;\n  flex: 1;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n.probe-pair-btn {\n  flex: 1 1 68px;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 1px;\n  padding: 4px 5px !important;\n  min-height: 34px;\n  background: #1a232a !important;\n  border: 1px solid #33424f !important;\n  border-radius: 4px;\n  line-height: 1.05;\n}\n.probe-pair-btn span {\n  font: 800 10px "DejaVu Sans Mono", monospace;\n  color: #e4ebf2;\n}\n.probe-pair-btn small {\n  font: 700 8.5px "DejaVu Sans Mono", monospace;\n  color: #8fa1b2;\n}\n.probe-pair-btn:hover {\n  border-color: #ff9422 !important;\n  background: #232d36 !important;\n}\n.probe-pair-btn.active {\n  background: rgba(255, 148, 34, 0.2) !important;\n  border-color: #ff9422 !important;\n  box-shadow: inset 0 0 0 1px rgba(255, 148, 34, 0.45);\n}\n.probe-pair-btn.active span,\n.probe-pair-btn.active small {\n  color: #ffd089;\n}\n.jbox-pcb {\n  position: relative;\n  background:\n    repeating-linear-gradient(90deg, rgba(64, 128, 92, 0.055) 0 1px, transparent 1px 22px),\n    repeating-linear-gradient(0deg, rgba(64, 128, 92, 0.055) 0 1px, transparent 1px 22px),\n    radial-gradient(circle at 20% 20%, #1c3527, #101e17);\n  border: 2px solid #2e523d;\n  border-radius: 6px;\n  padding: 11px;\n  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.65);\n  touch-action: none;\n}\n.fluke-tape {\n  background: #11161a;\n  border: 1px solid #2d3842;\n  border-radius: 6px;\n  padding: 6px 8px;\n}\n.fluke-tape-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 8px;\n  font: 800 9.5px "DejaVu Sans Mono", monospace;\n  color: #93a6b8;\n  letter-spacing: 0.05em;\n  margin-bottom: 5px;\n}\n.fluke-tape-head small {\n  font-weight: 600;\n  color: #6c7d8c;\n  letter-spacing: 0;\n}\n.tape-clr-btn {\n  padding: 2px 7px !important;\n  min-height: 22px !important;\n  font-size: 9.5px !important;\n  background: #1b2228 !important;\n  border-color: #36424d !important;\n  color: #b4c2ce !important;\n}\n.fluke-tape-chips {\n  display: flex;\n  gap: 5px;\n  flex-wrap: wrap;\n  align-items: center;\n  min-height: 26px;\n}\n.tape-empty {\n  font: 600 10.5px "DejaVu Sans Mono", monospace;\n  color: #6a7987;\n}\n.tape-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 3px 7px !important;\n  min-height: 24px !important;\n  background: #192229 !important;\n  border: 1px solid #354756 !important;\n  border-radius: 4px;\n  font-family: "DejaVu Sans Mono", monospace;\n}\n.tape-chip:hover {\n  border-color: #ff9422 !important;\n  background: #222d36 !important;\n}\n.tape-chip.warn {\n  border-color: #c94c3a !important;\n  background: #2f1917 !important;\n}\n.tape-chip .tc-pair {\n  font-size: 9.5px;\n  color: #9cb0c2;\n}\n.tape-chip .tc-val {\n  font-size: 10.5px;\n  color: #f4efe4;\n}\n.jbox-wires {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n  pointer-events: none;\n  z-index: 4;\n}\n.jbox-rows {\n  position: relative;\n  z-index: 2;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n.pcb-ch {\n  display: grid;\n  grid-template-columns: 56px repeat(4, 1fr);\n  gap: 6px;\n  align-items: center;\n  padding: 6px 7px;\n  background: rgba(10, 16, 13, 0.72);\n  border: 1px solid #2b4435;\n  border-radius: 5px;\n}\n.pcb-ch.pcb-ch-5 {\n  grid-template-columns: 54px repeat(5, minmax(46px, 1fr)) 74px;\n}\n.ty-jbox-6 .pcb-ch.pcb-ch-5 {\n  padding: 3px 6px;\n  gap: 5px;\n}\n.ty-jbox-6 .jbox-rows {\n  gap: 4px;\n}\n.pcb-ch-lbl {\n  font: 800 11.5px "DejaVu Sans Mono", monospace;\n  color: #cfe0d5;\n}\n.pcb-term {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 3px;\n  padding: 6px 3px !important;\n  min-height: 48px;\n  background: #1a2420 !important;\n  border: 1px solid #354c40 !important;\n  touch-action: none;\n}\n.ty-jbox-6 .pcb-term {\n  min-height: 38px;\n  padding: 3px 2px !important;\n  gap: 2px;\n}\n.ty-jbox-6 .brass-screw {\n  width: 19px;\n  height: 19px;\n}\n.wire-lead {\n  width: 100%;\n  height: 4px;\n  border-radius: 2px;\n}\n.wire-red { background: #d94336; }\n.wire-blk { background: #262a2e; border: 1px solid #555; }\n.wire-grn { background: #3fa85c; }\n.wire-wht { background: #e8e4d8; }\n.wire-shld {\n  background: repeating-linear-gradient(45deg, #e5c43a 0 4px, #b8bec4 4px 8px);\n}\n.brass-screw {\n  position: relative;\n  width: 22px;\n  height: 22px;\n  border-radius: 50%;\n  background: linear-gradient(135deg, #d8b25a 43%, #3b2d12 45% 55%, #b68a32 57%);\n  border: 2px solid #7c5c1f;\n  transition: transform 0.14s, box-shadow 0.14s;\n}\n.brass-screw::after {\n  content: "";\n  position: absolute;\n  inset: -4px;\n  border-radius: 50%;\n  pointer-events: none;\n  opacity: 0;\n}\n.pcb-term.screw-loose .brass-screw {\n  border-color: #ff9422;\n  box-shadow: 0 0 10px rgba(255, 148, 34, 0.85);\n}\n.pcb-term.has-red { border-color: #e03e2d !important; box-shadow: inset 0 0 0 1px #e03e2d; }\n.pcb-term.has-blk { border-color: #fff !important; box-shadow: inset 0 0 0 1px #fff; }\n.pcb-term.contact-glint .brass-screw {\n  animation: screw-glint 0.34s ease-out;\n}\n.pcb-term.contact-glint .brass-screw::after {\n  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(255, 236, 179, 0.7) 35%, rgba(255, 255, 255, 0) 72%);\n  animation: glint-ring 0.34s ease-out;\n}\n.pcb-term.arc-overload {\n  border-color: #ff7b1c !important;\n  box-shadow: inset 0 0 12px rgba(255, 118, 24, 0.78), 0 0 14px rgba(255, 96, 16, 0.85) !important;\n  animation: term-arc-pulse 0.48s ease-out;\n}\n.pcb-term.arc-overload .brass-screw::after {\n  background: radial-gradient(circle, rgba(255, 244, 200, 0.98) 0%, rgba(255, 132, 24, 0.9) 42%, rgba(255, 64, 0, 0) 78%);\n  animation: arc-burst 0.48s ease-out;\n}\n\n@keyframes screw-glint {\n  0% { filter: brightness(2.2); transform: scale(1.12); box-shadow: 0 0 12px rgba(255, 248, 210, 0.95); }\n  55% { filter: brightness(1.35); transform: scale(1.03); box-shadow: 0 0 6px rgba(255, 224, 140, 0.55); }\n  100% { filter: brightness(1); transform: scale(1); box-shadow: none; }\n}\n@keyframes glint-ring {\n  0% { opacity: 1; transform: scale(0.55); }\n  100% { opacity: 0; transform: scale(1.65); }\n}\n@keyframes term-arc-pulse {\n  0% { background: #4a230b; }\n  25% { background: #6b2b0a; }\n  50% { background: #3d1c0c; }\n  100% { background: #1a2420; }\n}\n@keyframes arc-burst {\n  0% { opacity: 1; transform: scale(0.6); }\n  30% { opacity: 0.95; transform: scale(1.55); }\n  60% { opacity: 0.75; transform: scale(1.25); }\n  100% { opacity: 0; transform: scale(2.05); }\n}\n\n/* Blue Bourns JB4SS 25-Turn Trim Pot */\n.bourns-pot {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 2px;\n  padding: 4px;\n  background: #143354;\n  border: 1px solid #2b67a6;\n  border-radius: 4px;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);\n}\n.bourns-body {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  width: 100%;\n  padding: 0 2px;\n}\n.bourns-lbl {\n  font: 800 8.5px "DejaVu Sans Mono", monospace;\n  color: #a8d2ff;\n  letter-spacing: 0.04em;\n}\n.bourns-screw {\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: linear-gradient(135deg, #e7c56b 42%, #4a3712 45% 55%, #bf9238 58%);\n  border: 1px solid #8a6823;\n  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);\n  flex-shrink: 0;\n  will-change: transform;\n}\n.bourns-delta {\n  display: block;\n  width: 100%;\n  text-align: center;\n  font: 800 8.5px/1.15 "DejaVu Sans Mono", monospace;\n  color: #7da9d6;\n  background: rgba(8, 22, 38, 0.65);\n  border: 1px solid rgba(56, 116, 178, 0.45);\n  border-radius: 3px;\n  padding: 1px 2px;\n  letter-spacing: 0.02em;\n  white-space: nowrap;\n  box-sizing: border-box;\n  transition: color 0.15s, border-color 0.15s, background 0.15s;\n}\n.bourns-delta.nonzero {\n  color: #ffcf6e;\n  border-color: rgba(255, 166, 46, 0.72);\n  background: rgba(44, 28, 8, 0.72);\n}\n.bourns-delta.bump {\n  animation: bourns-delta-bump 0.24s ease-out;\n}\n@keyframes bourns-delta-bump {\n  0% { transform: scale(1.16); background: #ff9422; color: #111; border-color: #ffd38c; }\n  100% { transform: scale(1); }\n}\n.bourns-btns {\n  display: flex;\n  gap: 3px;\n  width: 100%;\n}\n.bourns-btns button {\n  flex: 1;\n  padding: 2px 0 !important;\n  min-height: 24px;\n  font-size: 12px !important;\n  background: #0d2238 !important;\n  border-color: #3477bd !important;\n  color: #d6ecff !important;\n}\n.bourns-btns button:hover {\n  background: #ff9422 !important;\n  color: #111 !important;\n  border-color: #ff9422 !important;\n}\n\n/* Rugged Fluke 87V Yellow Elastomer Holster */\n.fluke-body {\n  background: linear-gradient(160deg, #d49b1a, #b67e10);\n  border: 3px solid #2b2312;\n  border-radius: 12px;\n  padding: 10px 11px;\n  color: #16181a;\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 20px rgba(0, 0, 0, 0.55);\n}\n.fluke-top {\n  display: flex;\n  justify-content: space-between;\n  font: 900 10px monospace;\n  letter-spacing: 0.06em;\n}\n.fluke-lcd {\n  position: relative;\n  background: #8e9a78;\n  border: 4px solid #242729;\n  border-radius: 5px;\n  padding: 8px 10px 7px;\n  text-align: right;\n  font-family: "DejaVu Sans Mono", monospace;\n  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.45);\n  transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;\n}\n.fluke-lcd.fluke-backlit {\n  background: radial-gradient(circle at 50% 45%, #cde895, #9fc26c);\n  box-shadow: inset 0 0 18px rgba(196, 240, 118, 0.72), 0 0 14px rgba(168, 224, 96, 0.45);\n}\n.fluke-lcd.fluke-warn {\n  background: #d9826c;\n  border-color: #6b150e;\n}\n.fluke-lcd-top {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 6px;\n}\n.fluke-lcd-flags {\n  display: inline-flex;\n  gap: 4px;\n}\n.fluke-flag-hold,\n.fluke-flag-clip {\n  font: 900 8px/1.15 "DejaVu Sans Mono", monospace;\n  padding: 1px 4px;\n  border-radius: 2px;\n  background: #172010;\n  color: #c5de92;\n  letter-spacing: 0.05em;\n}\n.fluke-pair-readout {\n  text-align: left;\n  font: 800 8.5px/1.2 "DejaVu Sans Mono", monospace;\n  color: rgba(21, 28, 15, 0.76);\n  margin-top: 2px;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.fluke-soft-row {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 5px;\n}\n.fluke-soft-btn {\n  background: #23272b !important;\n  border: 1px solid #14171a !important;\n  color: #e6eaee !important;\n  font: 800 9.5px "DejaVu Sans Mono", monospace !important;\n  padding: 5px 4px !important;\n  min-height: 29px !important;\n  border-radius: 5px;\n}\n.fluke-soft-btn.active {\n  background: #14191e !important;\n  border-color: #fff !important;\n  color: #b7ef75 !important;\n}\n.fluke-soft-btn.fluke-log-btn {\n  background: #1c334a !important;\n  border-color: #3d75ab !important;\n  color: #d6ecff !important;\n}\n.fluke-soft-btn.fluke-log-btn:hover {\n  background: #ff9422 !important;\n  color: #111 !important;\n  border-color: #ffd38c !important;\n}\n.fluke-rotary-wrap {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 6px;\n  background: rgba(20, 22, 24, 0.16);\n  border-radius: 8px;\n  padding: 7px 6px 8px;\n}\n.fluke-knob {\n  position: relative;\n  width: 58px;\n  height: 58px;\n  min-height: 58px !important;\n  border-radius: 50% !important;\n  background: radial-gradient(circle at 35% 30%, #444b52, #1d2126 70%, #101316) !important;\n  border: 3px solid #2b2312 !important;\n  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45), inset 0 1px 2px rgba(255, 255, 255, 0.25);\n  padding: 0 !important;\n  cursor: pointer;\n}\n.fluke-knob-pointer {\n  position: absolute;\n  left: 50%;\n  top: 50%;\n  width: 9px;\n  height: 46px;\n  margin-left: -4.5px;\n  margin-top: -23px;\n  border-radius: 4px;\n  background: linear-gradient(180deg, #ffbe44 0 28%, #343b42 28% 100%);\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);\n  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);\n}\n.fluke-knob[data-mode="dc"] .fluke-knob-pointer {\n  transform: rotate(-48deg);\n}\n.fluke-knob[data-mode="ohms"] .fluke-knob-pointer {\n  transform: rotate(0deg);\n}\n.fluke-knob[data-mode="shield"] .fluke-knob-pointer {\n  transform: rotate(48deg);\n}\n.fluke-knob-cap {\n  position: absolute;\n  left: 50%;\n  top: 50%;\n  width: 14px;\n  height: 14px;\n  margin-left: -7px;\n  margin-top: -7px;\n  border-radius: 50%;\n  background: #23282e;\n  border: 1px solid #56606b;\n}\n.fluke-controls .clip-lead.active {\n  background: #1c2d1f !important;\n  border-color: #ffd166 !important;\n  color: #ffd166 !important;\n}\n.fluke-jacks {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 6px;\n  padding-top: 6px;\n  border-top: 1px solid rgba(25, 20, 10, 0.28);\n}\n.fluke-jack {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 2px;\n}\n.fluke-jack .jack-hole {\n  width: 22px;\n  height: 22px;\n  border-radius: 50%;\n  background: radial-gradient(circle, #0a0c0e 42%, #3a4046 46% 72%, #191c20 76%);\n  border: 2px solid #2b2312;\n  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8);\n}\n.fluke-jack.jack-blk .jack-hole.plugged {\n  background: radial-gradient(circle, #181c20 38%, #48525c 42% 66%, #0b0d10 70%);\n  border-color: #111;\n  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.24);\n}\n.fluke-jack.jack-red .jack-hole.plugged {\n  background: radial-gradient(circle, #b0281d 38%, #ff7366 42% 66%, #61120c 70%);\n  border-color: #7c1810;\n  box-shadow: 0 0 0 2px rgba(255, 118, 102, 0.36);\n}\n.fluke-jack small {\n  font: 900 8.5px monospace;\n  color: #1c180f;\n  text-transform: none;\n}\n.fluke-lcd.arc-flash {\n  animation: fluke-arc-flash 0.48s ease-out;\n}\n@keyframes fluke-arc-flash {\n  0% { background: #ffb84d; border-color: #ff6a00; box-shadow: inset 0 0 18px rgba(255, 110, 0, 0.85), 0 0 18px rgba(255, 115, 0, 0.9); }\n  30% { background: #ff7e38; border-color: #ff3b00; box-shadow: inset 0 0 14px rgba(255, 92, 0, 0.75), 0 0 12px rgba(255, 100, 0, 0.7); }\n  100% { box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.45); }\n}\n.fluke-lcd small {\n  display: block;\n  text-align: left;\n  font-size: 9px;\n  font-weight: 800;\n  color: #252c1c;\n}\n.fluke-readout-row {\n  position: relative;\n  min-height: 28px;\n  margin-top: 1px;\n}\n.fluke-ghost {\n  position: absolute;\n  right: 0;\n  top: 50%;\n  transform: translateY(-50%);\n  font: 900 25px/1 monospace;\n  color: rgba(25, 32, 18, 0.12);\n  pointer-events: none;\n}\n.fluke-val {\n  position: relative;\n  display: block;\n  font: 900 22px/1.15 monospace;\n  color: #151c0f;\n  white-space: nowrap;\n}\n.fluke-lcd.fluke-warn .fluke-val {\n  font-size: 14.5px;\n  color: #2b0603;\n}\n\n/* Iconic Fluke 87V 33-Segment Fast Analog Bargraph */\n.fluke-bargraph {\n  margin-top: 6px;\n  padding-top: 5px;\n  border-top: 1px solid rgba(21, 28, 15, 0.24);\n  user-select: none;\n}\n.fluke-bar-track {\n  display: flex;\n  align-items: flex-end;\n  gap: 3px;\n  height: 15px;\n}\n.fluke-bar-neg,\n.fluke-bar-ol {\n  font: 900 10px/1 "DejaVu Sans Mono", monospace;\n  color: rgba(21, 28, 15, 0.16);\n  width: 9px;\n  text-align: center;\n  flex-shrink: 0;\n  padding-bottom: 1px;\n}\n.fluke-bar-neg.lit,\n.fluke-bar-ol.lit {\n  color: #151c0f;\n}\n.fluke-lcd.fluke-warn .fluke-bar-ol.lit {\n  color: #3a0602;\n}\n.fluke-bar-segs {\n  flex: 1;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: repeat(33, minmax(0, 1fr));\n  gap: 1px;\n  align-items: end;\n  height: 14px;\n}\n.fluke-bar-seg {\n  display: block;\n  height: 9px;\n  background: rgba(21, 28, 15, 0.13);\n  border-radius: 1px 1px 0 0;\n  transition: background-color 0.04s linear;\n}\n.fluke-bar-seg.major {\n  height: 13px;\n}\n.fluke-bar-seg.on {\n  background: #172010;\n}\n.fluke-lcd.fluke-warn .fluke-bar-seg.on {\n  background: #3d0904;\n}\n.fluke-bar-scale {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  margin-top: 2px;\n  padding: 0 11px;\n  font: 800 7.5px/1 "DejaVu Sans Mono", monospace;\n  color: rgba(21, 28, 15, 0.72);\n  letter-spacing: 0.03em;\n}\n.fluke-bar-range {\n  font-weight: 900;\n  color: #151c0f;\n}\n.fluke-lcd.fluke-warn .fluke-bar-range {\n  color: #3a0602;\n}\n.fluke-controls {\n  display: flex;\n  gap: 5px;\n}\n.fluke-dial-row,\n.fluke-screw-row {\n  display: flex;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n.fluke-dial-row button,\n.fluke-screw-row button {\n  flex: 1;\n  background: #23272b;\n  color: #e6eaee;\n  font-size: 10px;\n  padding: 7px 4px;\n  min-height: 36px;\n}\n.fluke-dial-row button.active {\n  background: #14171a;\n  border-color: #fff;\n  color: #ffbe55;\n}\n.fluke-screw-fix {\n  background: rgba(20, 22, 24, 0.2);\n  padding: 6px 7px;\n  border-radius: 6px;\n}\n.fluke-screw-fix small {\n  display: block;\n  font: 900 9px monospace;\n  color: #1c180f;\n  margin-bottom: 4px;\n}\n.fluke-controls .lead-btn {\n  flex: 1;\n  background: #23272b;\n  color: #eee;\n  cursor: grab;\n  min-height: 44px;\n  touch-action: none;\n}\n.fluke-controls .lead-btn:active {\n  cursor: grabbing;\n}\n.fluke-controls .red-lead.active {\n  background: #c93326;\n  border-color: #ff8c80;\n  color: #fff;\n}\n.fluke-controls .blk-lead.active {\n  background: #111;\n  border-color: #fff;\n  color: #fff;\n}\n.fluke-tip {\n  margin: 0;\n  font-size: 11px;\n  line-height: 1.42;\n  color: #1c180f;\n}\n\n/* Diegetic OEM H44 Spec Reference Modal */\n.pb-spec-modal {\n  position: absolute;\n  inset: 0;\n  background: rgba(7, 9, 12, 0.78);\n  backdrop-filter: blur(5px);\n  display: grid;\n  place-items: center;\n  padding: 16px;\n  z-index: 38;\n  overflow-y: auto;\n}\n.pb-spec-modal[hidden] { display: none; }\n.spec-card {\n  width: min(760px, 94vw);\n  max-height: 90dvh;\n  overflow-y: auto;\n  background: #15191d;\n  border: 2px solid #48535e;\n  border-top: 4px solid #ff9422;\n  border-radius: 8px;\n  padding: 16px 18px;\n  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.85);\n  box-sizing: border-box;\n}\n.spec-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 12px;\n  padding-bottom: 10px;\n  border-bottom: 1px solid #2b333b;\n}\n.spec-head small {\n  font: 700 10.5px "DejaVu Sans Mono", monospace;\n  color: #ff9422;\n}\n.spec-head h3 {\n  margin: 2px 0 0;\n  font-size: 17px;\n}\n.spec-grid {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 10px;\n  margin-top: 12px;\n}\n.spec-box {\n  background: #0f1317;\n  border: 1px solid #2a333c;\n  border-radius: 6px;\n  padding: 10px;\n}\n.spec-box h4 {\n  margin: 0 0 7px;\n  font: 800 10.5px "DejaVu Sans Mono", monospace;\n  color: #ffbe55;\n  letter-spacing: 0.05em;\n}\n.spec-table {\n  width: 100%;\n  border-collapse: collapse;\n  font: 11.5px/1.35 "DejaVu Sans Mono", monospace;\n}\n.spec-table th,\n.spec-table td {\n  text-align: left;\n  padding: 4px 5px;\n  border-bottom: 1px solid #20272e;\n  color: #d4dce3;\n  vertical-align: top;\n}\n.spec-table th {\n  color: #8f9ba6;\n  font-size: 10px;\n}\n.sw {\n  display: inline-block;\n  width: 11px;\n  height: 11px;\n  border-radius: 2px;\n  vertical-align: -1px;\n  margin-right: 4px;\n}\n.sw-red { background: #d94336; }\n.sw-blk { background: #1e2226; border: 1px solid #666; }\n.sw-grn { background: #3fa85c; }\n.sw-wht { background: #e8e4d8; }\n.sw-shld { background: repeating-linear-gradient(45deg, #e5c43a 0 3px, #b8bec4 3px 6px); }\n\n/* Collapsible Field Clipboard + Zachtronics Histograms + Path Diff */\n.pb-clipboard {\n  position: absolute;\n  left: 12px;\n  bottom: 132px;\n  width: min(410px, 94vw);\n  max-height: calc(100vh - 230px);\n  overflow-y: auto;\n  background: rgba(17, 20, 24, 0.95);\n  border: 1px solid #3c4650;\n  border-top: 4px solid #ff9422;\n  border-radius: 6px;\n  padding: 12px;\n  backdrop-filter: blur(8px);\n  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);\n  z-index: 15;\n}\n.pb-clipboard[hidden] { display: none; }\n.clip-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  font: 800 11.5px monospace;\n  color: #ffbe55;\n  margin-bottom: 8px;\n}\n.clip-table {\n  margin: 8px 0;\n}\n.clip-row {\n  display: grid;\n  grid-template-columns: 1fr 1fr 1fr;\n  text-align: right;\n  padding: 6px 4px;\n  border-bottom: 1px solid #293138;\n  font: 12.5px monospace;\n}\n.clip-row > :first-child { text-align: left; }\n.clip-row.cur { color: #ffbe55; background: rgba(255, 148, 34, 0.12); }\n.clip-coach {\n  padding: 8px 10px;\n  background: #1d241c;\n  border: 1px solid #4a6640;\n  border-radius: 5px;\n  margin-bottom: 8px;\n  font-size: 12px;\n}\n.clip-coach small { color: #9cd483; font-weight: 800; }\n.clip-coach p { margin: 4px 0 0; }\n.clip-score {\n  padding: 10px;\n  border-radius: 6px;\n  background: #16211b;\n  border: 1px solid #446b50;\n  margin-bottom: 10px;\n}\n.clip-verify-fail {\n  padding: 10px;\n  border-radius: 6px;\n  background: #291816;\n  border: 1px solid #8c3d35;\n  margin-bottom: 10px;\n  font-size: 12px;\n}\n.clip-verify-fail small {\n  color: #ff8e80;\n  font: 800 10.5px monospace;\n}\n.clip-verify-fail ul {\n  margin: 5px 0 0;\n  padding-left: 16px;\n  color: #f3c4be;\n}\n.clip-grade-row { display: flex; gap: 10px; align-items: center; }\n.clip-badge {\n  width: 44px;\n  height: 44px;\n  border-radius: 7px;\n  display: grid;\n  place-items: center;\n  font: 900 24px monospace;\n  background: #ff9422;\n  color: #111;\n  flex-shrink: 0;\n}\n.clip-badge.rank-A { background: #7eb865; color: #111; }\n.clip-badge.rank-B { background: #5c8bb8; color: #fff; }\n.clip-badge.rank-C { background: #e05245; color: #fff; }\n.clip-score h4 { margin: 2px 0; font-size: 15px; }\n.clip-meta { font: 700 11px monospace; color: #ffbe55; }\n.clip-root { margin: 8px 0 4px; font-size: 12px; }\n.clip-score ul { margin: 0 0 8px; padding-left: 16px; font-size: 11.5px; color: #c7d9ce; }\n\n/* Zachtronics-style 3-Axis Peer Histograms */\n.hist-section {\n  margin: 8px 0;\n  padding: 8px;\n  background: #0e1612;\n  border: 1px solid #2b4436;\n  border-radius: 5px;\n}\n.sec-kicker {\n  display: block;\n  font: 800 9.5px "DejaVu Sans Mono", monospace;\n  color: #8ab896;\n  margin-bottom: 6px;\n  letter-spacing: 0.05em;\n}\n.hist-row {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 8px;\n}\n.hist-card {\n  background: #14201a;\n  border: 1px solid #263d30;\n  border-radius: 4px;\n  padding: 5px 6px;\n}\n.hist-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  font: 700 10px "DejaVu Sans Mono", monospace;\n  margin-bottom: 5px;\n}\n.hist-head small { color: #8fa698; font-size: 9px; }\n.hist-head b { color: #ffbe55; }\n.hist-bars {\n  display: flex;\n  align-items: flex-end;\n  gap: 3px;\n  height: 36px;\n}\n.hist-col {\n  flex: 1;\n  height: 100%;\n  display: flex;\n  align-items: flex-end;\n}\n.hist-bar {\n  width: 100%;\n  background: #365745;\n  border-radius: 2px 2px 0 0;\n}\n.hist-bar.you {\n  background: #ff9422;\n  box-shadow: 0 0 8px rgba(255, 148, 34, 0.7);\n}\n\n/* Your Path vs. Optimal Master Path Diff */\n.path-diff {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 6px;\n  margin: 8px 0;\n}\n.path-col {\n  background: #0f1613;\n  border: 1px solid #293e32;\n  border-radius: 5px;\n  padding: 6px 7px;\n}\n.path-col.opt {\n  border-color: #4d6b3c;\n}\n.path-col small {\n  display: block;\n  font: 800 9px "DejaVu Sans Mono", monospace;\n  color: #93ad9c;\n  margin-bottom: 4px;\n}\n.path-col.opt small {\n  color: #a8df89;\n}\n.path-col ol {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  font: 10.5px/1.35 "DejaVu Sans Mono", monospace;\n  color: #cddad2;\n}\n.path-col li {\n  margin-bottom: 2px;\n}\n.path-col li span {\n  color: #ff9422;\n  font-weight: 800;\n}\n\n.clip-btn-row,\n.clip-form { display: flex; gap: 6px; margin-top: 8px; }\n.clip-btn-row button { flex: 1; }\n.clip-form input,\n.splash-code-row input {\n  flex: 1;\n  min-width: 0;\n  padding: 6px 8px;\n  background: #0f1215;\n  border: 1px solid #3c4650;\n  border-radius: 4px;\n  color: #f0f3f6;\n  font: 600 12px monospace;\n}\n.clip-saved { margin-top: 6px; font: 700 11.5px monospace; color: #9cd483; }\n.clip-board {\n  margin-top: 8px;\n  padding-top: 6px;\n  border-top: 1px solid #2e4838;\n  font: 11.5px monospace;\n}\n.clip-board > div,\n.splash-board > div {\n  display: flex;\n  justify-content: space-between;\n  padding: 3px 0;\n}\n\n/* Stamped-Metal Dispatch Overlay */\n.pb-splash {\n  position: absolute;\n  inset: 0;\n  background: rgba(8, 10, 13, 0.72);\n  backdrop-filter: blur(6px);\n  display: grid;\n  place-items: center;\n  padding: 16px;\n  z-index: 40;\n}\n.pb-splash[hidden] { display: none; }\n.splash-panel {\n  width: min(590px, 94vw);\n  max-height: 90dvh;\n  overflow-y: auto;\n  background: #13171b;\n  border: 1px solid #3c4650;\n  border-top: 4px solid #ff9422;\n  border-radius: 8px;\n  padding: 22px 24px;\n  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);\n  box-sizing: border-box;\n}\n.splash-top {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  margin-bottom: 10px;\n}\n.splash-panel h1 {\n  margin: 0 0 8px;\n  font-size: clamp(22px, 3vw, 29px);\n  letter-spacing: -0.02em;\n}\n.splash-panel p {\n  margin: 0 0 16px;\n  color: #b4bec7;\n  font-size: 13.5px;\n  line-height: 1.5;\n}\n.splash-grid {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 8px;\n}\n.splash-grid button {\n  padding: 11px 10px;\n  font-size: 12px;\n}\n.splash-primary {\n  background: #ff9422 !important;\n  color: #111315 !important;\n  border-color: #ff9422 !important;\n}\n.splash-code-row {\n  display: flex;\n  gap: 6px;\n  margin-top: 10px;\n}\n.splash-board {\n  margin-top: 14px;\n  padding: 10px 12px;\n  background: #0e1114;\n  border: 1px solid #2a323a;\n  border-radius: 5px;\n  font: 12px monospace;\n}\n.splash-board small {\n  display: block;\n  margin-bottom: 6px;\n  color: #ffbe55;\n}\n.rank-pill {\n  display: inline-block;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #ff9422;\n  color: #111;\n}\n.splash-foot {\n  margin-top: 12px;\n  display: flex;\n  gap: 6px;\n  justify-content: flex-end;\n  flex-wrap: wrap;\n}\n.splash-dismiss {\n  background: transparent !important;\n  border-color: transparent !important;\n  color: #8b96a0 !important;\n}\n\n/* Tablet & Small Laptop Cushion (769px \u2013 899px) */\n@media (max-width: 899px) {\n  .pb-top-left {\n    max-width: calc(100vw - 266px);\n    padding: 8px 10px;\n  }\n  .pb-nema,\n  .pb-nema.nema-wide {\n    width: 236px;\n    padding: 8px 9px;\n    box-sizing: border-box;\n  }\n  .seg-char,\n  .nema-wide .seg-char {\n    width: 18px;\n    height: 30px;\n  }\n  .jbox-stage {\n    grid-template-columns: 1fr;\n  }\n  .spec-grid {\n    grid-template-columns: 1fr;\n  }\n}\n\n/* Mobile & Tablet Portrait Ergonomics (<= 768px) */\n@media (max-width: 768px) {\n  .pb-ticket-toggle {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n  }\n  .pb-top-left {\n    top: 8px;\n    left: 8px;\n    max-width: calc(100vw - 234px);\n    padding: 7px 9px;\n    z-index: 16;\n  }\n  .pb-top-left:not(.pb-mobile-collapsed) {\n    max-width: calc(100vw - 16px);\n    z-index: 24;\n  }\n  .pb-top-left.pb-mobile-collapsed .pb-complaint,\n  .pb-top-left.pb-mobile-collapsed .pb-top-btns,\n  .pb-top-left.pb-mobile-collapsed .pb-site-tag {\n    display: none;\n  }\n  .pb-complaint {\n    font-size: 12px;\n    margin: 6px 0 7px;\n  }\n  .pb-top-btns {\n    gap: 5px;\n  }\n  .pb-top-btns button,\n  .pb-top-btns select {\n    min-height: 40px;\n    padding: 6px 9px;\n    font-size: 11px;\n  }\n\n  /* Slim Top-Right DW-510 Indicator (Keypad Collapsed by Default) */\n  .pb-nema,\n  .pb-nema.nema-wide {\n    top: 8px;\n    right: 8px;\n    bottom: auto;\n    width: 212px;\n    padding: 6px 8px;\n    box-sizing: border-box;\n    z-index: 15;\n  }\n  .pb-nema:not(.pb-ind-keys-collapsed) {\n    z-index: 22;\n  }\n  .pb-nema.pb-ind-keys-collapsed .nema-msg {\n    display: none;\n  }\n  .nema-top {\n    padding: 0 2px 4px;\n    font-size: 9px;\n    gap: 4px;\n  }\n  .nema-top span {\n    overflow: hidden;\n    text-overflow: ellipsis;\n    white-space: nowrap;\n    min-width: 0;\n  }\n  .nema-mini-btn {\n    min-height: 28px !important;\n    padding: 2px 7px !important;\n    font-size: 9.5px !important;\n    flex-shrink: 0;\n  }\n  .nema-glass {\n    padding: 5px 6px;\n    gap: 4px;\n    border-width: 2px;\n  }\n  .nema-leds {\n    font-size: 7px;\n    gap: 1px;\n  }\n  .seg-char,\n  .nema-wide .seg-char {\n    width: 16px;\n    height: 27px;\n  }\n  .nema-unit {\n    font-size: 9px;\n    padding-bottom: 1px;\n  }\n  .nema-keys {\n    margin-top: 5px;\n    padding: 4px;\n    gap: 4px;\n  }\n  .nema-keys button {\n    min-height: 38px;\n    font-size: 10px;\n  }\n\n  .pb-hint-bar {\n    display: none;\n  }\n\n  /* Compact Horizontally Scrollable Bottom Touch Dock (<= 18% viewport height) */\n  .pb-belt {\n    left: 8px;\n    right: 8px;\n    bottom: max(8px, env(safe-area-inset-bottom));\n    transform: none;\n    max-width: none;\n    width: auto;\n    padding: 6px 8px;\n    gap: 5px;\n    align-items: stretch;\n    box-sizing: border-box;\n  }\n  .belt-group,\n  .belt-sub {\n    flex-wrap: nowrap;\n    justify-content: flex-start;\n    overflow-x: auto;\n    -webkit-overflow-scrolling: touch;\n    gap: 5px;\n    scrollbar-width: none;\n  }\n  .belt-group::-webkit-scrollbar,\n  .belt-sub::-webkit-scrollbar {\n    display: none;\n  }\n  .belt-group button,\n  .belt-sub button {\n    flex: 0 0 auto;\n    white-space: nowrap;\n    min-height: 42px;\n    padding: 6px 10px;\n    font-size: 11px;\n  }\n  .belt-btn kbd {\n    display: none;\n  }\n  .sub-lbl,\n  .sub-sep {\n    flex: 0 0 auto;\n    white-space: nowrap;\n  }\n\n  /* Stacked J-Box + Fluke 87V Modal (Zero Horizontal Clipping) */\n  .pb-jbox-modal {\n    padding: 8px;\n    place-items: start center;\n  }\n  .jbox-card {\n    width: 96vw;\n    max-width: calc(100vw - 16px);\n    max-height: 92dvh;\n    overflow-y: auto;\n    overflow-x: hidden;\n    padding: 10px 11px;\n  }\n  .jbox-header {\n    gap: 6px;\n    padding-bottom: 8px;\n  }\n  .jbox-header small {\n    font-size: 9.5px;\n    display: block;\n  }\n  .jbox-header h3 {\n    font-size: 13px;\n  }\n  .jbox-head-btns {\n    gap: 5px;\n    width: 100%;\n  }\n  .jbox-head-btns button {\n    min-height: 40px;\n    padding: 5px 9px;\n    font-size: 10.5px;\n  }\n  .jbox-stage {\n    grid-template-columns: 1fr;\n    gap: 10px;\n    margin-top: 8px;\n  }\n  .jbox-pcb {\n    padding: 8px 7px;\n    touch-action: none;\n    box-sizing: border-box;\n    overflow: hidden;\n  }\n  .jbox-rows {\n    gap: 5px;\n  }\n  .pcb-ch.pcb-ch-5 {\n    grid-template-columns: 44px repeat(5, minmax(0, 1fr)) 62px;\n    gap: 4px;\n    padding: 5px 5px;\n    box-sizing: border-box;\n  }\n  .pcb-term {\n    min-width: 0;\n    min-height: 46px;\n    padding: 4px 2px !important;\n    touch-action: none;\n  }\n  .fluke-body {\n    padding: 10px;\n    gap: 7px;\n    box-sizing: border-box;\n  }\n  .fluke-dial-row button,\n  .fluke-controls .lead-btn {\n    min-height: 44px;\n    font-size: 11px;\n  }\n  .fluke-screw-row button {\n    min-height: 40px;\n    font-size: 10.5px;\n  }\n\n  /* OEM Spec, Scorecard Clipboard & Splash Modals Fit Inside 94vw x 90dvh */\n  .pb-spec-modal,\n  .pb-splash {\n    padding: 10px;\n  }\n  .spec-card {\n    width: 94vw;\n    max-height: 90dvh;\n    padding: 12px;\n  }\n  .spec-head h3 {\n    font-size: 15px;\n  }\n  .spec-head button {\n    min-height: 40px;\n    flex-shrink: 0;\n  }\n  .spec-grid,\n  .splash-grid,\n  .path-diff {\n    grid-template-columns: 1fr;\n  }\n  .spec-table {\n    font-size: 11px;\n  }\n  .splash-panel {\n    width: 94vw;\n    max-height: 90dvh;\n    padding: 15px 14px;\n  }\n  .splash-grid button,\n  .splash-code-row button,\n  .splash-foot button {\n    min-height: 44px;\n  }\n  .pb-clipboard {\n    top: 50%;\n    left: 50%;\n    bottom: auto;\n    transform: translate(-50%, -50%);\n    width: 94vw;\n    max-width: 440px;\n    max-height: 90dvh;\n    overflow-y: auto;\n    padding: 12px;\n    box-sizing: border-box;\n    box-shadow: 0 22px 64px rgba(0, 0, 0, 0.9);\n    z-index: 35;\n  }\n  .clip-btn-row button,\n  .clip-form button,\n  .clip-head button {\n    min-height: 42px;\n  }\n}\n\n/* Portrait Phone Precision (<= 480px \u2014 e.g. 390x844 iPhone / Android) */\n@media (max-width: 480px) {\n  .pb-top-left {\n    top: 8px;\n    left: 8px;\n    right: 8px;\n    max-width: none;\n    padding: 6px 8px;\n  }\n  .pb-brand-row {\n    flex-wrap: nowrap;\n    gap: 4px;\n  }\n  .pb-stencil-brand {\n    font-size: 11.5px;\n    white-space: nowrap;\n    overflow: hidden;\n    text-overflow: ellipsis;\n    min-width: 0;\n  }\n  .pb-code-tag,\n  .pb-clock-tag {\n    font-size: 10px;\n    padding: 2px 5px;\n    white-space: nowrap;\n    flex-shrink: 0;\n  }\n  .pb-ticket-toggle {\n    min-height: 30px;\n    padding: 3px 8px !important;\n    font-size: 10px !important;\n    flex-shrink: 0;\n  }\n  .pb-mute-btn {\n    min-height: 28px;\n    min-width: 28px;\n    padding: 2px 5px !important;\n    font-size: 11px !important;\n  }\n  .pb-bay-nav {\n    display: grid;\n    grid-template-columns: repeat(3, 1fr);\n    width: 100%;\n    margin-bottom: 5px;\n    padding: 2px;\n    gap: 2px;\n  }\n  .pb-bay-nav button {\n    min-height: 32px;\n    padding: 4px 2px;\n    font-size: 10.5px;\n    text-align: center;\n  }\n\n  /* Slim Glowing LED Indicator Tucked Cleanly Below Top Header on Right */\n  .pb-nema,\n  .pb-nema.nema-wide {\n    top: 100px;\n    right: 8px;\n    width: 192px;\n    padding: 6px 7px;\n  }\n  .nema-glass {\n    padding: 4px 6px;\n    gap: 4px;\n  }\n  .nema-leds {\n    font-size: 6.5px;\n  }\n  .seg-char,\n  .nema-wide .seg-char {\n    width: 14px;\n    height: 24px;\n  }\n  .nema-unit {\n    font-size: 8.5px;\n  }\n\n  /* Compact Bottom Touch Tray (~104px = 12.3% of 844px phone height) */\n  .pb-belt {\n    left: 6px;\n    right: 6px;\n    bottom: max(6px, env(safe-area-inset-bottom));\n    padding: 5px 7px;\n    gap: 4px;\n  }\n  .belt-group button {\n    min-height: 42px;\n    padding: 5px 10px;\n    font-size: 11px;\n  }\n  .belt-sub button {\n    min-height: 40px;\n    padding: 5px 9px;\n    font-size: 11px;\n  }\n  .sub-lbl {\n    font-size: 9.5px;\n  }\n\n  /* Zero-Overflow J-Box Terminal Grid + Fluke 87V on 390px Portrait */\n  .jbox-card {\n    width: calc(100vw - 12px);\n    max-width: calc(100vw - 12px);\n    padding: 9px 8px;\n  }\n  .jbox-pcb {\n    padding: 6px 5px;\n  }\n  .pcb-ch.pcb-ch-5 {\n    grid-template-columns: 34px repeat(5, minmax(0, 1fr)) 54px;\n    gap: 3px;\n    padding: 4px 4px;\n  }\n  .pcb-ch-lbl {\n    font-size: 9px;\n    line-height: 1.1;\n    text-align: center;\n    word-break: break-word;\n  }\n  .pcb-term {\n    min-height: 46px;\n    padding: 4px 1px !important;\n    gap: 2px;\n  }\n  .pcb-term small {\n    font-size: 8.5px;\n    white-space: nowrap;\n  }\n  .brass-screw {\n    width: 19px;\n    height: 19px;\n  }\n  .bourns-pot {\n    padding: 3px 2px;\n    gap: 2px;\n  }\n  .bourns-lbl {\n    font-size: 7.5px;\n  }\n  .bourns-screw {\n    width: 12px;\n    height: 12px;\n  }\n  .bourns-delta {\n    font-size: 7.5px;\n    padding: 1px;\n  }\n  .bourns-btns button {\n    min-height: 26px;\n    font-size: 12px !important;\n    padding: 0 !important;\n  }\n  .fluke-lcd {\n    padding: 7px 8px 6px;\n  }\n  .fluke-readout-row {\n    min-height: 24px;\n  }\n  .fluke-val {\n    font-size: 19px;\n  }\n  .fluke-lcd.fluke-warn .fluke-val {\n    font-size: 13px;\n  }\n  .fluke-ghost {\n    font-size: 21px;\n  }\n  .fluke-bar-scale {\n    padding: 0 9px;\n    font-size: 7px;\n  }\n  .fluke-tip {\n    font-size: 10px;\n  }\n  .fluke-probe-bar {\n    padding: 5px;\n    gap: 4px;\n  }\n  .probe-pair-btn {\n    flex: 1 1 56px;\n    min-height: 36px;\n    padding: 3px 2px !important;\n  }\n  .probe-pair-btn span {\n    font-size: 9px;\n  }\n  .probe-pair-btn small {\n    font-size: 7.5px;\n  }\n  .fluke-controls .lead-btn {\n    font-size: 9.5px;\n    padding: 4px 2px;\n  }\n  .fluke-knob {\n    width: 48px;\n    height: 48px;\n    min-height: 48px !important;\n  }\n  .fluke-knob-pointer {\n    height: 38px;\n    margin-top: -19px;\n  }\n  .hist-row {\n    gap: 5px;\n  }\n  .hist-card {\n    padding: 4px;\n  }\n  .hist-head {\n    font-size: 9px;\n  }\n}\n';
 
   // src/floor/physical-ui.js
   var SEG_MAP = {
@@ -31626,6 +31843,11 @@ header:has(+ #msg + .yard){padding:0 12px}
     let redPort = null;
     let blackPort = null;
     let activeLead = "red";
+    let clipCom = false;
+    let backlightOn = false;
+    let holdValue = null;
+    let activeCell = 0;
+    let readingLog = [];
     let draggingProbe = null;
     let dragXY = { x: 0, y: 0 };
     let trimTurns = [0, 0, 0, 0];
@@ -31714,7 +31936,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         <div class="jbox-header">
           <div>
             <small>NEMA 4X JB4SS SUMMING BOX \xB7 10V EXC \xB7 385\u03A9/350\u03A9 BRIDGE \xB7 25-TURN TRIM POTS</small>
-            <h3>Drag Red (+V) &amp; Black (COM) probe tips onto brass screws \u2014 or tap COM then drag Red</h3>
+            <h3>Step cells &amp; bridge pairs, clip COM, or drag/click brass screws (L-Click Red \xB7 R-Click Blk)</h3>
           </div>
           <div class="jbox-head-btns">
             <button data-pb="jbox-pwr" class="jbox-pwr-btn">IND PWR: ON</button>
@@ -31723,33 +31945,18 @@ header:has(+ #msg + .yard){padding:0 12px}
           </div>
         </div>
         <div class="jbox-stage">
-          <div class="jbox-pcb">
-            <svg class="jbox-wires" viewBox="0 0 600 320" preserveAspectRatio="none"></svg>
-            <div class="jbox-rows"></div>
+          <div class="jbox-pcb-col">
+            ${renderProbeToolbarHtml("data-pb", ["C1", "C2", "C3", "C4"], 0, false)}
+            <div class="jbox-pcb">
+              <svg class="jbox-wires" viewBox="0 0 600 320" preserveAspectRatio="none"></svg>
+              <div class="jbox-rows"></div>
+            </div>
+            ${renderFlukeTapeHtml("data-pb")}
           </div>
-          <div class="fluke-body">
-            <div class="fluke-top"><span>FLUKE-STYLE 87V</span><span>TRUE RMS</span></div>
-            <div class="fluke-lcd">
-              <small class="fluke-mode-lbl">DC / AUTO</small>
-              <div class="fluke-readout-row">
-                <div class="fluke-ghost">88.888</div>
-                <output class="fluke-val">\u2014 \u2014 \u2014</output>
-              </div>
-              ${renderFlukeBargraphHtml()}
-            </div>
-            <!-- 3-Mode Physical Rotary Range Selector -->
-            <div class="fluke-dial-row">
-              <button data-pb="fluke-dc" class="dial-btn active">V/mV DC</button>
-              <button data-pb="fluke-ohms" class="dial-btn">\u03A9 OHMS</button>
-              <button data-pb="fluke-shield" class="dial-btn">50V M\u03A9 SHLD</button>
-            </div>
-            <!-- Draggable Probe Dock Handles -->
-            <div class="fluke-controls">
-              <button data-pb="lead-red" data-drag-probe="red" class="lead-btn red-lead" title="Drag onto any brass screw or tap">+V RED</button>
-              <button data-pb="lead-black" data-drag-probe="black" class="lead-btn blk-lead" title="Drag onto any brass screw or tap">COM BLK</button>
-              <button data-pb="lead-clear" class="lead-btn">CLR</button>
-            </div>
-            <div class="fluke-screw-fix">
+          ${renderFlukeMeterHtml({
+      attr: "data-pb",
+      bargraphHtml: renderFlukeBargraphHtml(),
+      extraControlsHtml: `<div class="fluke-screw-fix">
               <small>TERMINAL SCREW SERVICE</small>
               <div class="fluke-screw-row">
                 <button data-pb="tighten-0">Tighten C1</button>
@@ -31757,9 +31964,9 @@ header:has(+ #msg + .yard){padding:0 12px}
                 <button data-pb="tighten-2">C3</button>
                 <button data-pb="tighten-3">C4</button>
               </div>
-            </div>
-            <p class="fluke-tip"><b>V/mV DC:</b> E+\u2194E\u2212 = 10V, S+\u2194S\u2212 \u2248 0.800 mV.<br><b>\u03A9 / 50V M\u03A9:</b> Switch <b>IND PWR OFF</b> first! Check 385\u03A9/350\u03A9, diagonals (~275\u03A9), and SHLD (&gt;1,000 M\u03A9).</p>
-          </div>
+            </div>`,
+      tipHtml: `<b>V/mV DC:</b> E+\u2194E\u2212 = 10V, S+\u2194S\u2212 \u2248 0.800 mV.<br><b>\u03A9 / 50V M\u03A9:</b> Switch <b>IND PWR OFF</b> first! 385\u03A9/350\u03A9, diag ~275\u03A9, SHLD &gt;1,000 M\u03A9.`
+    })}
         </div>
       </div>
     </section>
@@ -32045,14 +32252,15 @@ header:has(+ #msg + .yard){padding:0 12px}
         }
         displayText = volts ? (diff / 1e3).toFixed(3) + " V" : diff.toFixed(3) + " mV";
       }
-      out.textContent = displayText;
+      const shownText = holdValue !== null ? holdValue : displayText;
+      out.textContent = shownText;
       updateFlukeBargraph(
         lcd,
-        computeFlukeBarState(displayText, flukeMode, {
-          connected,
+        computeFlukeBarState(shownText, flukeMode, {
+          connected: connected || holdValue !== null,
           pwrOn: dw.on,
-          drifting,
-          jitter,
+          drifting: holdValue === null && drifting,
+          jitter: holdValue === null ? jitter : 0,
           phase: (s.driftPhase || 0) + barPhase
         })
       );
@@ -32075,8 +32283,9 @@ header:has(+ #msg + .yard){padding:0 12px}
           tx = (br.left + br.width / 2 - rect.left) / rect.width * 600;
           ty = (br.top + br.height / 2 - rect.top) / rect.height * 320;
         } else {
-          return "";
+          return renderDockedLeadSvg(renderFlukeLeadSvg, which, 320);
         }
+        const gator = which === "black" && clipCom && portIdx !== null ? renderAlligatorBadgeSvg(tx, ty) : "";
         return renderFlukeLeadSvg({
           which,
           tx,
@@ -32087,22 +32296,11 @@ header:has(+ #msg + .yard){padding:0 12px}
           darkColor,
           hiColor,
           arcFlash: arcFlashActive && redPort !== null && blackPort !== null
-        });
+        }) + gator;
       };
       svg.innerHTML = leadSvg("black", blackPort, "#20262d", "#0b0e11", "#6b7785", 540) + leadSvg("red", redPort, "#d9372a", "#74150e", "#ff8d82", 575);
     }
-    function connectProbe(which, idx) {
-      sfx.probeTouch?.();
-      tel.probes++;
-      if (which === "red") {
-        redPort = idx;
-        if (blackPort === idx) blackPort = null;
-        activeLead = "black";
-      } else {
-        blackPort = idx;
-        if (redPort === idx) redPort = null;
-        activeLead = "red";
-      }
+    function evaluateProbePairTelemetry() {
       let triggerOverload = false;
       if (redPort !== null && blackPort !== null) {
         const c1 = Math.floor(redPort / 5), c2 = Math.floor(blackPort / 5), p1 = redPort % 5, p2 = blackPort % 5;
@@ -32134,6 +32332,39 @@ header:has(+ #msg + .yard){padding:0 12px}
           }
         }
       }
+      return triggerOverload;
+    }
+    function snapProbePair(rIdx, bIdx) {
+      sfx.probeTouch?.();
+      tel.probes++;
+      holdValue = null;
+      redPort = rIdx;
+      blackPort = bIdx;
+      activeCell = Math.floor(rIdx / 5);
+      activeLead = "red";
+      const triggerOverload = evaluateProbePairTelemetry();
+      renderJbox();
+      triggerTermGlint(app, rIdx);
+      triggerTermGlint(app, bIdx);
+      if (triggerOverload) flashOverloadArc();
+    }
+    function connectProbe(which, idx) {
+      sfx.probeTouch?.();
+      tel.probes++;
+      holdValue = null;
+      const effective = clipCom && blackPort !== null && which !== "black" ? "red" : which;
+      if (effective === "red") {
+        redPort = idx;
+        if (blackPort === idx && !clipCom) blackPort = null;
+        activeCell = Math.floor(idx / 5);
+        activeLead = clipCom && blackPort !== null ? "red" : "black";
+      } else {
+        blackPort = idx;
+        if (redPort === idx) redPort = null;
+        activeCell = Math.floor(idx / 5);
+        activeLead = "red";
+      }
+      const triggerOverload = evaluateProbePairTelemetry();
       renderJbox();
       triggerTermGlint(app, idx);
       if (triggerOverload) flashOverloadArc();
@@ -32210,6 +32441,18 @@ header:has(+ #msg + .yard){padding:0 12px}
         }
       }
       bay2.setActiveProbeChannel?.(redCh >= 0 ? redCh : blkCh);
+      updateBenchWidgets(app, {
+        attr: "data-pb",
+        cellNames: ["C1", "C2", "C3", "C4"],
+        activeCell,
+        flukeMode,
+        redPort,
+        blackPort,
+        clipCom,
+        backlightOn,
+        holdValue,
+        readingLog
+      });
       updateMeterLive(0);
       requestAnimationFrame(drawFlukeLeads);
     }
@@ -32390,6 +32633,9 @@ header:has(+ #msg + .yard){padding:0 12px}
       liveOhmsWarnActive = false;
       bay2.setJboxDoorOpen(false);
       redPort = blackPort = null;
+      clipCom = false;
+      holdValue = null;
+      readingLog = [];
       dw.reset();
       bay2.resetPhysicalState(s);
       syncIndicatorPower(true);
@@ -32481,6 +32727,13 @@ header:has(+ #msg + .yard){padding:0 12px}
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerCancel);
     window.addEventListener("resize", onResize);
+    app.addEventListener("contextmenu", (e) => {
+      const term = e.target.closest("[data-term]");
+      if (term && showJbox) {
+        e.preventDefault();
+        connectProbe("black", Number(term.dataset.term));
+      }
+    });
     app.addEventListener("click", (e) => {
       const dwBtn = e.target.closest("[data-dw]");
       if (dwBtn) {
@@ -32517,7 +32770,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       }
       const term = e.target.closest("[data-term]");
       if (term && showJbox) {
-        connectProbe(activeLead, Number(term.dataset.term));
+        connectProbe(clipCom && blackPort !== null ? "red" : activeLead, Number(term.dataset.term));
         return;
       }
       const btn = e.target.closest("[data-pb]");
@@ -32598,40 +32851,84 @@ header:has(+ #msg + .yard){padding:0 12px}
       } else if (act.startsWith("drop-")) {
         const v = act.slice(5);
         bay2.dropWeightAt(v === "off" ? -1 : Number(v));
-      } else if (act === "fluke-dc") {
-        flukeMode = "dc";
-        sfx.keyBeep();
-        renderJbox();
-      } else if (act === "fluke-ohms") {
-        flukeMode = "ohms";
+      } else if (act === "fluke-dc" || act === "fluke-ohms" || act === "fluke-shield" || act === "fluke-cycle") {
+        const nextMode = act === "fluke-cycle" ? flukeMode === "dc" ? "ohms" : flukeMode === "ohms" ? "shield" : "dc" : act.slice(6);
+        flukeMode = nextMode;
+        holdValue = null;
         sfx.keyBeep();
         let overload = false;
-        if (dw.on && redPort !== null && blackPort !== null) {
-          if (!liveOhmsWarnActive) recordLiveOhmsViolation();
-          overload = true;
-        } else if (!dw.on && redPort !== null && blackPort !== null) {
-          tel.probedOhms = true;
-          logStep(tel, "\u03A9 bridge check");
-        }
-        renderJbox();
-        if (overload) flashOverloadArc();
-      } else if (act === "fluke-shield") {
-        flukeMode = "shield";
-        sfx.keyBeep();
-        let overload = false;
-        if (dw.on && redPort !== null && blackPort !== null) {
-          statusHint = "METER SAFETY: Switch IND PWR OFF before 50V M\u03A9 insulation testing!";
-          q(".pb-hint-text").textContent = statusHint;
-          overload = true;
-        } else if (!dw.on && redPort !== null && blackPort !== null) {
-          const p1 = redPort % 5, p2 = blackPort % 5;
-          if (p1 === 4 !== (p2 === 4)) {
-            tel.probedShield = true;
-            logStep(tel, "50V M\u03A9 shield test");
+        if (nextMode === "ohms") {
+          if (dw.on && redPort !== null && blackPort !== null) {
+            if (!liveOhmsWarnActive) recordLiveOhmsViolation();
+            overload = true;
+          } else if (!dw.on && redPort !== null && blackPort !== null) {
+            tel.probedOhms = true;
+            logStep(tel, "\u03A9 bridge check");
+          }
+        } else if (nextMode === "shield") {
+          if (dw.on && redPort !== null && blackPort !== null) {
+            statusHint = "METER SAFETY: Switch IND PWR OFF before 50V M\u03A9 insulation testing!";
+            q(".pb-hint-text").textContent = statusHint;
+            overload = true;
+          } else if (!dw.on && redPort !== null && blackPort !== null) {
+            const p1 = redPort % 5, p2 = blackPort % 5;
+            if (p1 === 4 !== (p2 === 4)) {
+              tel.probedShield = true;
+              logStep(tel, "50V M\u03A9 shield test");
+            }
           }
         }
         renderJbox();
         if (overload) flashOverloadArc();
+      } else if (act === "fluke-light") {
+        backlightOn = !backlightOn;
+        sfx.keyBeep();
+        renderJbox();
+      } else if (act === "fluke-hold") {
+        sfx.keyBeep();
+        holdValue = holdValue === null ? q(".fluke-val")?.textContent || "\u2014 \u2014 \u2014" : null;
+        renderJbox();
+      } else if (act === "fluke-log") {
+        sfx.keyBeep();
+        if (redPort !== null && blackPort !== null) {
+          const val = q(".fluke-val")?.textContent || "\u2014 \u2014 \u2014";
+          const cNames = ["C1", "C2", "C3", "C4"];
+          const c1 = Math.floor(redPort / 5), c2 = Math.floor(blackPort / 5);
+          const pair = c1 === c2 ? `${cNames[c1]} ${formatPortName(redPort, cNames).split(" ")[1]}\u2194${formatPortName(blackPort, cNames).split(" ")[1]}` : `${formatPortName(redPort, cNames)}\u2194${formatPortName(blackPort, cNames)}`;
+          const warn2 = q(".fluke-lcd")?.classList.contains("fluke-warn");
+          readingLog.unshift({ pair, val, red: redPort, black: blackPort, mode: flukeMode, warn: warn2 });
+          if (readingLog.length > 8) readingLog.length = 8;
+          renderJbox();
+        }
+      } else if (act === "log-clear") {
+        readingLog = [];
+        sfx.keyBeep();
+        renderJbox();
+      } else if (act.startsWith("log-recall-")) {
+        const entry = readingLog[Number(act.slice(11))];
+        if (entry) {
+          flukeMode = entry.mode;
+          snapProbePair(entry.red, entry.black);
+        }
+      } else if (act === "step-prev" || act === "step-next") {
+        const dir = act === "step-next" ? 1 : -1;
+        activeCell = (activeCell + dir + 4) % 4;
+        if (redPort !== null && blackPort !== null && Math.floor(redPort / 5) === Math.floor(blackPort / 5)) {
+          snapProbePair(activeCell * 5 + redPort % 5, activeCell * 5 + blackPort % 5);
+        } else if (clipCom && blackPort !== null && redPort !== null) {
+          connectProbe("red", activeCell * 5 + redPort % 5);
+        } else {
+          sfx.keyBeep();
+          renderJbox();
+        }
+      } else if (act.startsWith("pair-")) {
+        const pair = resolvePairPorts(act.slice(5), activeCell, 4);
+        if (pair) snapProbePair(pair.red, pair.black);
+      } else if (act === "lead-clip") {
+        clipCom = !clipCom;
+        if (clipCom) activeLead = blackPort === null ? "black" : "red";
+        sfx.probeTouch?.();
+        renderJbox();
       } else if (act === "lead-red") {
         activeLead = "red";
         sfx.probeTouch?.();
@@ -32642,6 +32939,11 @@ header:has(+ #msg + .yard){padding:0 12px}
         renderJbox();
       } else if (act === "lead-clear") {
         redPort = blackPort = null;
+        clipCom = false;
+        holdValue = null;
+        readingLog = [];
+        clipCom = false;
+        holdValue = null;
         activeLead = "red";
         liveOhmsWarnActive = false;
         sfx.probeTouch?.();
@@ -34698,28 +35000,36 @@ header:has(+ #msg + .yard){padding:0 12px}
       "yardEnv:sky",
       () => makeCanvas2(512, 256, (c, w, h) => {
         const g = c.createLinearGradient(0, 0, 0, h);
-        g.addColorStop(0, "#243242");
-        g.addColorStop(0.28, "#4c5c6c");
-        g.addColorStop(0.46, "#a48668");
-        g.addColorStop(0.51, "#e8b074");
-        g.addColorStop(0.55, "#6b594b");
-        g.addColorStop(0.72, "#2f2c28");
-        g.addColorStop(1, "#171614");
+        g.addColorStop(0, "#465c72");
+        g.addColorStop(0.24, "#85a0b8");
+        g.addColorStop(0.45, "#cfe0ee");
+        g.addColorStop(0.51, "#e8f1f8");
+        g.addColorStop(0.56, "#8d99a4");
+        g.addColorStop(0.74, "#5c656e");
+        g.addColorStop(1, "#3a4148");
         c.fillStyle = g;
         c.fillRect(0, 0, w, h);
-        const sunG = c.createRadialGradient(w * 0.22, h * 0.44, 4, w * 0.22, h * 0.44, 92);
-        sunG.addColorStop(0, "rgba(255,244,214,0.95)");
-        sunG.addColorStop(0.25, "rgba(255,196,120,0.55)");
-        sunG.addColorStop(1, "rgba(255,160,90,0)");
+        const sunG = c.createRadialGradient(w * 0.26, h * 0.34, 8, w * 0.26, h * 0.34, 118);
+        sunG.addColorStop(0, "rgba(255,254,250,0.96)");
+        sunG.addColorStop(0.32, "rgba(228,242,255,0.62)");
+        sunG.addColorStop(1, "rgba(210,232,250,0)");
         c.fillStyle = sunG;
         c.fillRect(0, 0, w, h);
+        for (const lx of [64, 148, 256, 364, 448]) {
+          c.fillStyle = "rgba(245,251,255,0.58)";
+          c.fillRect(lx - 14, 18, 28, 42);
+          c.fillStyle = "rgba(220,238,255,0.28)";
+          c.fillRect(lx - 6, 72, 12, 54);
+        }
+        c.fillStyle = "rgba(255,212,150,0.22)";
+        c.fillRect(w * 0.68, h * 0.36, w * 0.14, h * 0.12);
         const r = rng2(8811);
         for (let i = 0; i < 42; i++) {
           const cx = r() * w;
           const cy = r() * h * 0.44;
           const rw = 40 + r() * 140;
           const rh = 6 + r() * 18;
-          c.fillStyle = r() > 0.45 ? "rgba(220,210,198,0.14)" : "rgba(38,48,60,0.18)";
+          c.fillStyle = r() > 0.35 ? "rgba(244,250,255,0.22)" : "rgba(62,78,96,0.16)";
           c.beginPath();
           c.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
           c.fill();
@@ -34742,117 +35052,184 @@ header:has(+ #msg + .yard){padding:0 12px}
     return rt.texture;
   }
   function createAsphaltMaterial(repeat = [10, 10]) {
-    const { colorC, normalC, roughC } = cachedCanvases2("asphalt", () => {
+    const { colorC, normalC, roughC } = cachedCanvases2("asphalt:v6b", () => {
       const r = rng2(7101);
       const colorC2 = makeCanvas2(1024, 1024, (c, w, h) => {
-        c.fillStyle = "#2b2c2d";
+        c.fillStyle = "#5f6870";
         c.fillRect(0, 0, w, h);
-        for (let i = 0; i < 240; i++) {
+        for (let i = 0; i < 220; i++) {
           const x = r() * w;
           const y = r() * h;
-          const rad = 28 + r() * 110;
+          const rad = 32 + r() * 120;
           const g = c.createRadialGradient(x, y, 2, x, y, rad);
-          const light = r() > 0.52;
-          g.addColorStop(0, light ? "rgba(86,84,78,0.16)" : "rgba(15,15,16,0.22)");
+          const light = r() > 0.48;
+          g.addColorStop(0, light ? "rgba(155,164,172,0.14)" : "rgba(56,64,72,0.12)");
           g.addColorStop(1, "rgba(0,0,0,0)");
           c.fillStyle = g;
           c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
         }
-        for (let i = 0; i < 42e3; i++) {
-          const v = Math.floor(24 + r() * 72);
-          const warm = Math.floor((r() - 0.5) * 10);
-          c.fillStyle = `rgba(${v + warm},${v},${v - Math.max(0, warm)},0.5)`;
-          const s = 1 + r() * 2.4;
+        for (let i = 0; i < 26e3; i++) {
+          const v = Math.floor(96 + r() * 54);
+          c.fillStyle = `rgba(${v},${v + 2},${v + 5},0.22)`;
+          const s = 1 + r() * 1.8;
           c.fillRect(r() * w, r() * h, s, s);
         }
-        for (let i = 0; i < 16; i++) {
+        c.strokeStyle = "rgba(38,44,50,0.48)";
+        c.lineWidth = 3;
+        for (let g = 0; g < w; g += 256) {
+          c.beginPath();
+          c.moveTo(g, 0);
+          c.lineTo(g, h);
+          c.moveTo(0, g);
+          c.lineTo(w, g);
+          c.stroke();
+          c.strokeStyle = "rgba(182,190,198,0.18)";
+          c.lineWidth = 1.5;
+          c.beginPath();
+          c.moveTo(g + 3, 0);
+          c.lineTo(g + 3, h);
+          c.moveTo(0, g + 3);
+          c.lineTo(w, g + 3);
+          c.stroke();
+          c.strokeStyle = "rgba(38,44,50,0.48)";
+          c.lineWidth = 3;
+        }
+        for (let i = 0; i < 8; i++) {
           const x = r() * w;
           const y = r() * h;
-          const rad = 18 + r() * 54;
+          const rad = 22 + r() * 56;
           const g = c.createRadialGradient(x, y, 3, x, y, rad);
-          g.addColorStop(0, "rgba(10,11,13,0.55)");
-          g.addColorStop(0.65, "rgba(22,20,17,0.22)");
+          g.addColorStop(0, "rgba(44,50,56,0.22)");
           g.addColorStop(1, "rgba(0,0,0,0)");
           c.fillStyle = g;
           c.beginPath();
           c.arc(x, y, rad, 0, Math.PI * 2);
           c.fill();
         }
-        for (let k = 0; k < 14; k++) {
-          let x = r() * w;
-          let y = r() * h;
-          c.strokeStyle = "rgba(10,10,11,0.78)";
-          c.lineWidth = 2.6 + r() * 2.2;
-          c.beginPath();
-          c.moveTo(x, y);
-          for (let s = 0; s < 16; s++) {
-            x += (r() - 0.5) * 58;
-            y += (r() - 0.5) * 58;
-            c.lineTo(x, y);
-          }
-          c.stroke();
-        }
       });
       const heightC = makeCanvas2(512, 512, (c, w, h) => {
         const r2 = rng2(7101);
-        c.fillStyle = "#808080";
+        c.fillStyle = "#848484";
         c.fillRect(0, 0, w, h);
-        for (let i = 0; i < 24e3; i++) {
-          const v = Math.floor(75 + r2() * 115);
+        for (let i = 0; i < 16e3; i++) {
+          const v = Math.floor(110 + r2() * 55);
           c.fillStyle = `rgb(${v},${v},${v})`;
           c.fillRect(r2() * w, r2() * h, 2, 2);
         }
-        for (let k = 0; k < 10; k++) {
-          let x = r2() * w;
-          let y = r2() * h;
-          c.strokeStyle = "#222222";
-          c.lineWidth = 2;
+        c.strokeStyle = "#363636";
+        c.lineWidth = 3;
+        for (let g = 0; g < w; g += 128) {
           c.beginPath();
-          c.moveTo(x, y);
-          for (let s = 0; s < 14; s++) {
-            x += (r2() - 0.5) * 34;
-            y += (r2() - 0.5) * 34;
-            c.lineTo(x, y);
-          }
+          c.moveTo(g, 0);
+          c.lineTo(g, h);
+          c.moveTo(0, g);
+          c.lineTo(w, g);
           c.stroke();
         }
       });
       const roughC2 = makeCanvas2(512, 512, (c, w, h) => {
         const r3 = rng2(7102);
-        c.fillStyle = "#e2e2e2";
+        c.fillStyle = "#c8c8c8";
         c.fillRect(0, 0, w, h);
-        for (let i = 0; i < 8e3; i++) {
-          const v = 195 + Math.floor(r3() * 55);
+        for (let i = 0; i < 7e3; i++) {
+          const v = 165 + Math.floor(r3() * 65);
           c.fillStyle = `rgb(${v},${v},${v})`;
           c.fillRect(r3() * w, r3() * h, 3, 3);
         }
-        for (let i = 0; i < 14; i++) {
+        for (let i = 0; i < 12; i++) {
           const x = r3() * w;
           const y = r3() * h;
-          const rad = 16 + r3() * 44;
+          const rad = 24 + r3() * 62;
           const g = c.createRadialGradient(x, y, 2, x, y, rad);
-          g.addColorStop(0, "rgba(70,70,70,0.85)");
-          g.addColorStop(1, "rgba(226,226,226,0)");
+          g.addColorStop(0, "rgba(92,92,92,0.72)");
+          g.addColorStop(1, "rgba(200,200,200,0)");
           c.fillStyle = g;
           c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
         }
       });
-      return { colorC: colorC2, normalC: heightToNormalCanvas2(heightC, 2.2), roughC: roughC2 };
+      return { colorC: colorC2, normalC: heightToNormalCanvas2(heightC, 1.8), roughC: roughC2 };
     });
     return new MeshStandardMaterial({
       map: asTexture2(colorC, { color: true, repeat }),
       normalMap: asTexture2(normalC, { color: false, repeat }),
-      normalScale: new Vector2(0.85, 0.85),
+      normalScale: new Vector2(0.55, 0.55),
       roughnessMap: asTexture2(roughC, { color: false, repeat }),
-      roughness: 0.94,
-      metalness: 0.04
+      roughness: 0.78,
+      metalness: 0.08
+    });
+  }
+  function createArchitecturalCmuMaterial(repeat = [6, 3]) {
+    const { colorC, normalC, roughC } = cachedCanvases2("yardCmu:v6", () => {
+      const r = rng2(7155);
+      const w = 512;
+      const h = 512;
+      const rows = 12;
+      const cols = 6;
+      const rh = h / rows;
+      const cw = w / cols;
+      const colorC2 = makeCanvas2(w, h, (c) => {
+        c.fillStyle = "#565f68";
+        c.fillRect(0, 0, w, h);
+        for (let row = 0; row < rows; row++) {
+          const offset = row % 2 * (cw * 0.5);
+          for (let col = -1; col <= cols; col++) {
+            const x = col * cw + offset;
+            const y = row * rh;
+            const v = Math.round(174 + (r() - 0.5) * 18);
+            c.fillStyle = `rgb(${v},${v + 4},${v + 8})`;
+            c.fillRect(x + 2.5, y + 2.5, cw - 5, rh - 5);
+            c.fillStyle = "rgba(255,255,255,0.22)";
+            c.fillRect(x + 3, y + 3, cw - 6, 3);
+          }
+        }
+        const grad = c.createLinearGradient(0, h * 0.72, 0, h);
+        grad.addColorStop(0, "rgba(32,38,44,0)");
+        grad.addColorStop(1, "rgba(32,38,44,0.22)");
+        c.fillStyle = grad;
+        c.fillRect(0, h * 0.72, w, h * 0.28);
+      });
+      const heightC = makeCanvas2(w, h, (c) => {
+        c.fillStyle = "#323232";
+        c.fillRect(0, 0, w, h);
+        for (let row = 0; row < rows; row++) {
+          const offset = row % 2 * (cw * 0.5);
+          for (let col = -1; col <= cols; col++) {
+            const x = col * cw + offset;
+            const y = row * rh;
+            c.fillStyle = "#d8d8d8";
+            c.fillRect(x + 3, y + 3, cw - 6, rh - 6);
+          }
+        }
+      });
+      const roughC2 = makeCanvas2(w, h, (c) => {
+        c.fillStyle = "#dcdcdc";
+        c.fillRect(0, 0, w, h);
+        for (let row = 0; row < rows; row++) {
+          const offset = row % 2 * (cw * 0.5);
+          for (let col = -1; col <= cols; col++) {
+            const x = col * cw + offset;
+            const y = row * rh;
+            c.fillStyle = "#969696";
+            c.fillRect(x + 3, y + 3, cw - 6, rh - 6);
+          }
+        }
+      });
+      return { colorC: colorC2, normalC: heightToNormalCanvas2(heightC, 2.4), roughC: roughC2 };
+    });
+    return new MeshStandardMaterial({
+      map: asTexture2(colorC, { color: true, repeat }),
+      normalMap: asTexture2(normalC, { color: false, repeat }),
+      normalScale: new Vector2(0.75, 0.75),
+      roughnessMap: asTexture2(roughC, { color: false, repeat }),
+      roughness: 0.62,
+      metalness: 0.06
     });
   }
   function createPitConcreteMaterial({ tideStain = false, repeat = [3, 2] } = {}) {
-    const { colorC, roughC } = cachedCanvases2(`pitConcrete:${tideStain ? 1 : 0}`, () => {
+    const { colorC, roughC } = cachedCanvases2(`pitConcrete:v6:${tideStain ? 1 : 0}`, () => {
       const r = rng2(tideStain ? 7209 : 7201);
       const colorC2 = makeCanvas2(1024, 1024, (c, w, h) => {
-        c.fillStyle = tideStain ? "#51504b" : "#78756e";
+        c.fillStyle = tideStain ? "#6a737c" : "#8d969e";
         c.fillRect(0, 0, w, h);
         for (let y = 128; y < h; y += 256) {
           c.fillStyle = "rgba(24,23,20,0.28)";
@@ -34974,11 +35351,11 @@ header:has(+ #msg + .yard){padding:0 12px}
         }
       });
       const colorC2 = makeCanvas2(size, size, (c, w, h) => {
-        c.fillStyle = "#31363b";
+        c.fillStyle = "#48535d";
         c.fillRect(0, 0, w, h);
-        for (let i = 0; i < 6e3; i++) {
-          const v = 38 + Math.floor(r() * 34);
-          c.fillStyle = `rgba(${v + 4},${v + 2},${v - 2},0.3)`;
+        for (let i = 0; i < 5e3; i++) {
+          const v = 64 + Math.floor(r() * 34);
+          c.fillStyle = `rgba(${v},${v + 4},${v + 8},0.24)`;
           c.fillRect(r() * w, r() * h, 2, 2);
         }
         const step = 32;
@@ -34988,7 +35365,7 @@ header:has(+ #msg + .yard){padding:0 12px}
             c.save();
             c.translate(x + step * 0.5, y + step * 0.5);
             c.rotate(alt ? Math.PI / 4 : -Math.PI / 4);
-            c.fillStyle = r() > 0.35 ? "#677078" : "#51585e";
+            c.fillStyle = r() > 0.35 ? "#8b97a2" : "#6e7a85";
             c.beginPath();
             c.ellipse(0, 0, 9.5, 2.8, 0, 0, Math.PI * 2);
             c.fill();
@@ -35265,29 +35642,31 @@ header:has(+ #msg + .yard){padding:0 12px}
     const c = cachedCanvases2("truckDoorLivery", () => {
       const r = rng2(7901);
       return makeCanvas2(512, 256, (ctx, w, h) => {
-        ctx.fillStyle = "#25292e";
+        ctx.fillStyle = "#d9e1e8";
         ctx.fillRect(0, 0, w, h);
-        const dust = ctx.createLinearGradient(0, h * 0.62, 0, h);
-        dust.addColorStop(0, "rgba(110,98,82,0)");
-        dust.addColorStop(1, "rgba(110,98,82,0.34)");
+        ctx.fillStyle = "#252d36";
+        ctx.fillRect(0, 174, w, h - 174);
+        const dust = ctx.createLinearGradient(0, h * 0.72, 0, h);
+        dust.addColorStop(0, "rgba(110,104,96,0)");
+        dust.addColorStop(1, "rgba(110,104,96,0.28)");
         ctx.fillStyle = dust;
-        ctx.fillRect(0, h * 0.62, w, h * 0.38);
-        ctx.fillStyle = "#d98816";
-        ctx.fillRect(0, 152, w, 24);
-        ctx.fillStyle = "#f2be4b";
-        ctx.fillRect(0, 152, w, 5);
-        ctx.fillStyle = "#ece9e0";
+        ctx.fillRect(0, h * 0.72, w, h * 0.28);
+        ctx.fillStyle = "#e08e1b";
+        ctx.fillRect(0, 148, w, 26);
+        ctx.fillStyle = "#ffd166";
+        ctx.fillRect(0, 148, w, 5);
+        ctx.fillStyle = "#182028";
         ctx.font = "900 44px 'Impact', 'Arial Black', sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("DEADWEIGHT", w * 0.5, 86);
-        ctx.fillStyle = "#e8a232";
-        ctx.font = "700 22px monospace";
-        ctx.fillText("MICHELLI \u2022 48,000 LB TEST RIG", w * 0.5, 126);
-        ctx.fillStyle = "#c8ccd0";
+        ctx.fillText("DEADWEIGHT", w * 0.5, 84);
+        ctx.fillStyle = "#b85f0a";
+        ctx.font = "800 21px monospace";
+        ctx.fillText("MICHELLI \u2022 48,000 LB TEST RIG", w * 0.5, 124);
+        ctx.fillStyle = "#e4eaf0";
         ctx.font = "700 18px monospace";
-        ctx.fillText("NIST CLASS F  \u2022  USDOT 284910", w * 0.5, 212);
-        for (let i = 0; i < 650; i++) {
-          ctx.fillStyle = "rgba(18,20,22,0.16)";
+        ctx.fillText("NIST CLASS F  \u2022  USDOT 284910", w * 0.5, 214);
+        for (let i = 0; i < 420; i++) {
+          ctx.fillStyle = "rgba(42,50,58,0.08)";
           ctx.fillRect(r() * w, r() * h, 2, 2);
         }
       });
@@ -35709,15 +36088,36 @@ header:has(+ #msg + .yard){padding:0 12px}
     const approachConcrete = createPitConcreteMaterial({ tideStain: false, repeat: [3, 2] });
     const pitConcrete = createPitConcreteMaterial({ tideStain: true, repeat: [6, 1.4] });
     const deckPlate = createDeckPlateMaterial([8, 2]);
-    const galvanized = createGalvanizedCorrugatedMaterial({ repeat: [4, 2], tint: "#8c959b", rust: 0.28 });
-    const siloSteel = createGalvanizedCorrugatedMaterial({ repeat: [6, 4], tint: "#9aa2a8", rust: 0.36 });
-    const roofSteel = createGalvanizedCorrugatedMaterial({ repeat: [5, 2], tint: "#4a535a", rust: 0.18 });
-    const stainless = createStainlessMaterial({ tint: "#c5cdd4", roughness: 0.25, metalness: 0.92 });
-    const brushedSteel = createStainlessMaterial({ tint: "#7a838b", roughness: 0.42, metalness: 0.84 });
-    const darkSteel = createRustedIronMaterial({ base: "#2b3036", rustAmount: 0.3, repeat: [2, 2] });
-    const girderSteel = createRustedIronMaterial({ base: "#353c42", rustAmount: 0.42, repeat: [5, 1] });
-    const castIron = createRustedIronMaterial({ base: "#313235", rustAmount: 0.55, repeat: [2, 2] });
+    const cmuTile = createArchitecturalCmuMaterial([4, 1.6]);
+    const plantCmu = createArchitecturalCmuMaterial([18, 2.2]);
+    const darkCladding = createGalvanizedCorrugatedMaterial({ repeat: [5, 2], tint: "#3b4652", rust: 0.04 });
+    const plantCladding = createGalvanizedCorrugatedMaterial({ repeat: [16, 3], tint: "#35404b", rust: 0.05 });
+    const galvanized = createGalvanizedCorrugatedMaterial({ repeat: [4, 2], tint: "#b4c0ca", rust: 0.08 });
+    const siloSteel = createGalvanizedCorrugatedMaterial({ repeat: [6, 4], tint: "#c5cfd8", rust: 0.08 });
+    const roofSteel = createGalvanizedCorrugatedMaterial({ repeat: [5, 2], tint: "#3b4550", rust: 0.05 });
+    const stainless = createStainlessMaterial({ tint: "#d6e0e8", roughness: 0.21, metalness: 0.92 });
+    const brushedSteel = createStainlessMaterial({ tint: "#9eaab5", roughness: 0.34, metalness: 0.85 });
+    const darkSteel = createRustedIronMaterial({ base: "#283038", rustAmount: 0.08, repeat: [2, 2] });
+    const girderSteel = createRustedIronMaterial({ base: "#36414c", rustAmount: 0.14, repeat: [5, 1] });
+    const castIron = createRustedIronMaterial({ base: "#343a42", rustAmount: 0.24, repeat: [2, 2] });
     const safetyYellow = createSafetyYellowMaterial2([8, 1]);
+    const safetyRailYellow = new MeshStandardMaterial({
+      color: 15116316,
+      roughness: 0.34,
+      metalness: 0.22
+    });
+    const canopyLed = new MeshStandardMaterial({
+      color: 16055039,
+      emissive: 14676223,
+      emissiveIntensity: 2.3,
+      roughness: 0.12,
+      metalness: 0.08
+    });
+    const whiteStripe = new MeshStandardMaterial({
+      color: 14476524,
+      roughness: 0.72,
+      metalness: 0.04
+    });
     const tireRubber = createTireTreadMaterial();
     const doorLivery = createTruckDoorLiveryMaterial();
     const conspicuityTape = createConspicuityTapeMaterial([5, 1]);
@@ -35744,19 +36144,19 @@ header:has(+ #msg + .yard){padding:0 12px}
       metalness: 0.86
     });
     const truckPaint = new MeshStandardMaterial({
-      color: 2501425,
-      roughness: 0.36,
-      metalness: 0.44
+      color: 9411752,
+      roughness: 0.26,
+      metalness: 0.62
     });
     const truckAccent = new MeshStandardMaterial({
-      color: 14255896,
-      roughness: 0.44,
-      metalness: 0.28
+      color: 14913306,
+      roughness: 0.38,
+      metalness: 0.24
     });
     const craneRed = new MeshStandardMaterial({
-      color: 10233884,
-      roughness: 0.46,
-      metalness: 0.38
+      color: 12726306,
+      roughness: 0.38,
+      metalness: 0.34
     });
     const chrome = new MeshStandardMaterial({
       color: 15134194,
@@ -35840,6 +36240,10 @@ header:has(+ #msg + .yard){padding:0 12px}
       approachConcrete,
       pitConcrete,
       deckPlate,
+      cmuTile,
+      plantCmu,
+      darkCladding,
+      plantCladding,
       galvanized,
       siloSteel,
       roofSteel,
@@ -35849,6 +36253,9 @@ header:has(+ #msg + .yard){padding:0 12px}
       girderSteel,
       castIron,
       safetyYellow,
+      safetyRailYellow,
+      canopyLed,
+      whiteStripe,
       tireRubber,
       doorLivery,
       conspicuityTape,
@@ -36908,6 +37315,16 @@ header:has(+ #msg + .yard){padding:0 12px}
     addMesh2(new BoxGeometry(19.5, 1.72, 0.38), mats.pitConcrete, pitGrp, {
       pos: [0, -0.86, 2.14]
     });
+    for (const lx of [-6, 0, 6]) {
+      addMesh2(new RoundedBoxGeometry(1.15, 0.075, 0.09, 2, 0.01), mats.darkSteel, pitGrp, {
+        pos: [lx, -0.34, -1.92],
+        cast: false
+      });
+      addMesh2(new PlaneGeometry(1.02, 0.052), mats.canopyLed, pitGrp, {
+        pos: [lx, -0.34, -1.87],
+        cast: false
+      });
+    }
     addMesh2(new BoxGeometry(0.42, 1.72, 4.66), mats.pitConcrete, pitGrp, {
       pos: [-9.55, -0.86, 0]
     });
@@ -37230,108 +37647,223 @@ header:has(+ #msg + .yard){padding:0 12px}
       rot: [-Math.PI / 2, 0, 0],
       cast: false
     });
-    for (const lz of [-2.15, 2.15]) {
-      addMesh2(new PlaneGeometry(24, 0.14), mats.yellowStripe, root, {
-        pos: [-24.5, -8e-3, lz],
+    const canopy = new Group();
+    root.add(canopy);
+    const CANOPY_H = 5.65;
+    const colPositions = [
+      [-9.8, -3.95],
+      [-3.25, -3.95],
+      [3.25, -3.95],
+      [9.8, -3.95],
+      [-9.8, 3.95],
+      [9.8, 3.95]
+    ];
+    for (const [cx, cz] of colPositions) {
+      addMesh2(new RoundedBoxGeometry(0.46, 0.24, 0.46, 2, 0.02), mats.approachConcrete, canopy, {
+        pos: [cx, 0.12, cz]
+      });
+      addMesh2(new RoundedBoxGeometry(0.24, 1.05, 0.24, 2, 0.015), mats.safetyRailYellow, canopy, {
+        pos: [cx, 0.76, cz]
+      });
+      addMesh2(new BoxGeometry(0.22, CANOPY_H - 1.15, 0.22), mats.darkSteel, canopy, {
+        pos: [cx, 1.28 + (CANOPY_H - 1.15) * 0.5, cz]
+      });
+      addMesh2(new BoxGeometry(0.11, 0.95, 0.11), mats.darkSteel, canopy, {
+        pos: [cx, CANOPY_H - 0.52, cz + (cz > 0 ? -0.34 : 0.34)],
+        rot: [cz > 0 ? -0.68 : 0.68, 0, 0]
+      });
+    }
+    for (const cx of [-9.8, -3.25, 3.25, 9.8]) {
+      addMesh2(new RoundedBoxGeometry(0.24, 0.36, 8.2, 2, 0.012), mats.darkSteel, canopy, {
+        pos: [cx, CANOPY_H - 0.18, 0]
+      });
+    }
+    for (const fz of [-4.08, 4.08]) {
+      addMesh2(new RoundedBoxGeometry(20.6, 0.66, 0.18, 2, 0.015), mats.darkCladding, canopy, {
+        pos: [0, CANOPY_H + 0.22, fz]
+      });
+      addMesh2(new BoxGeometry(20.68, 0.09, 0.22), mats.safetyRailYellow, canopy, {
+        pos: [0, CANOPY_H - 0.08, fz]
+      });
+    }
+    for (const fx of [-10.25, 10.25]) {
+      addMesh2(new RoundedBoxGeometry(0.18, 0.66, 8.34, 2, 0.015), mats.darkCladding, canopy, {
+        pos: [fx, CANOPY_H + 0.22, 0]
+      });
+      addMesh2(new BoxGeometry(0.22, 0.09, 8.38), mats.safetyRailYellow, canopy, {
+        pos: [fx, CANOPY_H - 0.08, 0]
+      });
+    }
+    addMesh2(new RoundedBoxGeometry(20.8, 0.14, 8.46, 2, 0.015), mats.roofSteel, canopy, {
+      pos: [0, CANOPY_H + 0.58, 0]
+    });
+    for (const pz2 of [-2.4, 0, 2.4]) {
+      addMesh2(new BoxGeometry(20.2, 0.12, 0.1), mats.darkSteel, canopy, {
+        pos: [0, CANOPY_H + 0.04, pz2]
+      });
+    }
+    const canopyLedLights = [];
+    for (let i = 0; i < 6; i++) {
+      const lx = -7.5 + i * 3;
+      addMesh2(new RoundedBoxGeometry(1.85, 0.07, 0.28, 2, 0.01), mats.darkSteel, canopy, {
+        pos: [lx, CANOPY_H - 0.08, 0],
+        cast: false
+      });
+      addMesh2(new PlaneGeometry(1.74, 0.2), mats.canopyLed, canopy, {
+        pos: [lx, CANOPY_H - 0.122, 0],
+        rot: [Math.PI / 2, 0, 0],
+        cast: false
+      });
+    }
+    for (const lx of [-4.6, 4.6]) {
+      const bayLight = new PointLight(15660799, 13.5, 19, 1.45);
+      bayLight.position.set(lx, CANOPY_H - 0.4, 0.5);
+      root.add(bayLight);
+      canopyLedLights.push(bayLight);
+    }
+    const canopySignTex = createStencilTexture2(
+      "WEIGHBRIDGE BAY A",
+      "60-FT \xB7 160,000 \xD7 20 LB \xB7 NTEP CLASS III-L",
+      "#151b22",
+      "#f2ece0",
+      "#e89a1c"
+    );
+    addMesh2(new RoundedBoxGeometry(5.8, 0.52, 0.06, 2, 0.01), mats.darkSteel, canopy, {
+      pos: [0, CANOPY_H + 0.24, 4.2]
+    });
+    addMesh2(
+      new PlaneGeometry(5.65, 0.42),
+      new MeshStandardMaterial({ map: canopySignTex, roughness: 0.42, metalness: 0.2 }),
+      canopy,
+      { pos: [0, CANOPY_H + 0.24, 4.24], cast: false }
+    );
+    for (const dz of [-2.48, 2.48]) {
+      addMesh2(new BoxGeometry(18.8, 0.014, 0.26), mats.stainless, root, {
+        pos: [0, -8e-3, dz],
+        cast: false
+      });
+      addMesh2(new BoxGeometry(18.7, 0.016, 0.16), mats.darkSteel, root, {
+        pos: [0, -6e-3, dz],
+        cast: false
+      });
+    }
+    for (const lz of [-2.05, 2.05]) {
+      addMesh2(new PlaneGeometry(24, 0.14), mats.whiteStripe, root, {
+        pos: [-24.5, -6e-3, lz],
         rot: [-Math.PI / 2, 0, 0],
         cast: false
       });
-      addMesh2(new PlaneGeometry(24, 0.14), mats.yellowStripe, root, {
-        pos: [24.5, -8e-3, lz],
+      addMesh2(new PlaneGeometry(24, 0.14), mats.whiteStripe, root, {
+        pos: [24.5, -6e-3, lz],
         rot: [-Math.PI / 2, 0, 0],
         cast: false
       });
     }
-    addMesh2(new PlaneGeometry(0.32, 3.9), mats.yellowStripe, root, {
-      pos: [-16.3, -7e-3, 0],
+    addMesh2(new PlaneGeometry(0.36, 3.95), mats.safetyRailYellow, root, {
+      pos: [-16.3, -5e-3, 0],
       rot: [-Math.PI / 2, 0, 0],
       cast: false
     });
     const house = new Group();
-    house.position.set(1.4, 0, -6.4);
+    house.position.set(1.4, 0, -6.75);
     root.add(house);
-    addMesh2(new RoundedBoxGeometry(6.6, 0.36, 4.2, 2, 0.025), mats.approachConcrete, house, {
-      pos: [0, 0.18, 0]
+    addMesh2(new RoundedBoxGeometry(7, 0.26, 4.4, 2, 0.025), mats.approachConcrete, house, {
+      pos: [0, 0.13, 0]
     });
-    addMesh2(new RoundedBoxGeometry(6.3, 3.1, 3.9, 2, 0.03), mats.galvanized, house, {
-      pos: [0, 1.88, 0]
+    addMesh2(new RoundedBoxGeometry(6.72, 1.32, 4.12, 2, 0.02), mats.cmuTile, house, {
+      pos: [0, 0.92, 0]
     });
-    const gableShape = new Shape();
-    gableShape.moveTo(-2.35, 0);
-    gableShape.lineTo(0, 1.05);
-    gableShape.lineTo(2.35, 0);
-    gableShape.closePath();
-    const gableGeo = new ExtrudeGeometry(gableShape, {
-      depth: 6.75,
-      bevelEnabled: true,
-      bevelThickness: 0.03,
-      bevelSize: 0.02,
-      bevelSegments: 2
+    addMesh2(new RoundedBoxGeometry(6.8, 0.1, 4.2, 2, 0.01), mats.safetyRailYellow, house, {
+      pos: [0, 1.6, 0]
     });
-    gableGeo.rotateY(Math.PI / 2);
-    gableGeo.translate(-3.38, 3.38, 0);
-    addMesh2(gableGeo, mats.roofSteel, house);
-    addMesh2(new RoundedBoxGeometry(6.9, 0.12, 0.24, 2, 0.02), mats.darkSteel, house, {
-      pos: [0, 4.46, 0]
+    addMesh2(new RoundedBoxGeometry(6.74, 2.04, 4.14, 2, 0.025), mats.darkCladding, house, {
+      pos: [0, 2.66, 0]
     });
-    addMesh2(new CylinderGeometry(0.16, 0.2, 0.36, 12), mats.stainless, house, {
-      pos: [-1.8, 4.48, -0.45]
+    addMesh2(new RoundedBoxGeometry(7.45, 0.34, 5.15, 2, 0.02), mats.darkSteel, house, {
+      pos: [0, 3.82, 0.32]
     });
-    addMesh2(new SphereGeometry(0.24, 14, 10), mats.stainless, house, {
-      pos: [-1.8, 4.72, -0.45]
+    addMesh2(new BoxGeometry(7.52, 0.07, 5.22), mats.safetyRailYellow, house, {
+      pos: [0, 3.66, 0.32]
     });
-    addMesh2(new RoundedBoxGeometry(2.35, 1.24, 0.16, 2, 0.015), mats.darkSteel, house, {
-      pos: [-0.85, 1.88, 1.94]
+    for (const sx of [-1.6, 1.2]) {
+      addMesh2(new PlaneGeometry(1.6, 0.12), mats.canopyLed, house, {
+        pos: [sx, 3.645, 2.48],
+        rot: [Math.PI / 2, 0, 0],
+        cast: false
+      });
+    }
+    addMesh2(new RoundedBoxGeometry(1.15, 0.62, 0.95, 2, 0.025), mats.brushedSteel, house, {
+      pos: [-1.85, 4.28, -0.65]
+    });
+    addMesh2(new CylinderGeometry(0.28, 0.28, 0.08, 18), mats.darkSteel, house, {
+      pos: [-1.85, 4.61, -0.65]
+    });
+    addMesh2(new RoundedBoxGeometry(2.85, 1.32, 0.16, 2, 0.015), mats.darkSteel, house, {
+      pos: [-0.88, 2.26, 2.04]
     });
     const interiorMat = new MeshStandardMaterial({
-      color: 3878946,
-      emissive: 16757596,
-      emissiveIntensity: 0.55,
-      roughness: 0.5
+      color: 4938859,
+      emissive: 16764808,
+      emissiveIntensity: 0.95,
+      roughness: 0.36
     });
-    addMesh2(new PlaneGeometry(2.14, 1.04), interiorMat, house, {
-      pos: [-0.85, 1.88, 2.01],
+    addMesh2(new PlaneGeometry(2.64, 1.12), interiorMat, house, {
+      pos: [-0.88, 2.26, 2.132],
       cast: false
     });
-    addMesh2(new BoxGeometry(0.055, 1.12, 0.12), mats.brushedSteel, house, {
-      pos: [-0.85, 1.88, 2.02]
+    const monGlowMat = new MeshBasicMaterial({ color: 8184063 });
+    for (const mx of [-1.34, -0.78]) {
+      addMesh2(new PlaneGeometry(0.4, 0.26), monGlowMat, house, {
+        pos: [mx, 2.02, 2.142],
+        cast: false
+      });
+    }
+    const dwMiniMat = new MeshBasicMaterial({ color: 16753700 });
+    addMesh2(new PlaneGeometry(0.32, 0.14), dwMiniMat, house, {
+      pos: [-0.26, 1.98, 2.142],
+      cast: false
     });
-    addMesh2(new RoundedBoxGeometry(2.42, 0.09, 0.42, 2, 0.012), mats.stainless, house, {
-      pos: [-0.85, 1.24, 2.12]
+    for (const mx of [-1.72, -0.88, -0.04]) {
+      addMesh2(new BoxGeometry(0.052, 1.16, 0.08), mats.brushedSteel, house, {
+        pos: [mx, 2.26, 2.155]
+      });
+    }
+    addMesh2(new RoundedBoxGeometry(2.92, 0.09, 0.44, 2, 0.012), mats.stainless, house, {
+      pos: [-0.88, 1.58, 2.22]
     });
-    addMesh2(new RoundedBoxGeometry(0.1, 2.12, 0.96, 2, 0.015), mats.darkSteel, house, {
-      pos: [3.16, 1.42, 0.35]
+    addMesh2(new RoundedBoxGeometry(0.1, 2.16, 0.98, 2, 0.015), mats.darkSteel, house, {
+      pos: [3.38, 1.36, 0.35]
     });
-    addMesh2(new RoundedBoxGeometry(1.1, 0.28, 1.35, 2, 0.02), mats.approachConcrete, house, {
-      pos: [3.62, 0.14, 0.35]
+    addMesh2(new RoundedBoxGeometry(1.15, 0.26, 1.4, 2, 0.02), mats.approachConcrete, house, {
+      pos: [3.85, 0.13, 0.35]
     });
     let currentSiteName = "RED RIVER GRAIN & FEED";
     const signMat = new MeshStandardMaterial({
       map: createStencilTexture2(currentSiteName, "CERTIFIED 60-FT TRUCK SCALE \u2022 NTEP III-L"),
-      roughness: 0.52,
+      roughness: 0.45,
       metalness: 0.25
     });
-    addMesh2(new RoundedBoxGeometry(3.46, 0.58, 0.08, 2, 0.01), mats.darkSteel, house, {
-      pos: [-1.18, 3.04, 1.98]
+    addMesh2(new RoundedBoxGeometry(3.48, 0.56, 0.08, 2, 0.01), mats.darkSteel, house, {
+      pos: [-1.12, 3.24, 2.1]
     });
-    addMesh2(new PlaneGeometry(3.34, 0.48), signMat, house, {
-      pos: [-1.18, 3.04, 2.03],
+    addMesh2(new PlaneGeometry(3.36, 0.46), signMat, house, {
+      pos: [-1.12, 3.24, 2.15],
       cast: false
     });
     const scoreboard = createScoreboardTexture("0 LB");
     const sbGrp = new Group();
-    sbGrp.position.set(1.98, 2.98, 2.15);
+    sbGrp.position.set(1.98, 3.22, 2.24);
     house.add(sbGrp);
-    addMesh2(new RoundedBoxGeometry(1.72, 0.62, 0.24, 2, 0.015), mats.darkSteel, sbGrp);
-    addMesh2(new BoxGeometry(1.72, 0.04, 0.22), mats.darkSteel, sbGrp, { pos: [0, 0.3, 0.14] });
+    addMesh2(new RoundedBoxGeometry(1.78, 0.64, 0.24, 2, 0.015), mats.darkSteel, sbGrp);
+    addMesh2(new BoxGeometry(1.78, 0.04, 0.24), mats.darkSteel, sbGrp, { pos: [0, 0.31, 0.15] });
     addMesh2(
-      new PlaneGeometry(1.6, 0.5),
+      new PlaneGeometry(1.66, 0.52),
       new MeshBasicMaterial({ map: scoreboard.texture }),
       sbGrp,
       { pos: [0, 0, 0.128], cast: false }
     );
     const jboxGroup = new Group();
-    jboxGroup.position.set(1.85, 1.48, 2.06);
+    jboxGroup.position.set(1.92, 1.56, 2.18);
     house.add(jboxGroup);
     addMesh2(new RoundedBoxGeometry(0.68, 0.78, 0.24, 3, 0.018), mats.stainless, jboxGroup);
     addMesh2(new BoxGeometry(0.6, 0.7, 0.02), mats.rubber, jboxGroup, { pos: [0, 0, 0.115] });
@@ -37373,13 +37905,13 @@ header:has(+ #msg + .yard){padding:0 12px}
     }
     tagInteractive(jboxGroup, "jbox");
     const emtCurve = new CatmullRomCurve3([
-      new Vector3(1.85, 1.08, 2.06),
-      new Vector3(1.85, 0.22, 2.06),
-      new Vector3(1.85, 0.08, 2.25),
-      new Vector3(1.85, 0.04, 4.18),
-      new Vector3(1.85, -0.35, 4.32)
+      new Vector3(1.92, 1.16, 2.18),
+      new Vector3(1.92, 0.22, 2.18),
+      new Vector3(1.92, 0.08, 2.38),
+      new Vector3(1.92, 0.04, 4.52),
+      new Vector3(1.92, -0.35, 4.66)
     ]);
-    addMesh2(new TubeGeometry(emtCurve, 26, 0.032, 10, false), mats.brushedSteel, house);
+    addMesh2(new TubeGeometry(emtCurve, 26, 0.032, 10, false), mats.stainless, house);
     function buildWeatheredBollard(parent, bx, bz, tiltX = 0, tiltZ = 0) {
       const bGrp = new Group();
       bGrp.position.set(bx, 0, bz);
@@ -37743,18 +38275,18 @@ header:has(+ #msg + .yard){padding:0 12px}
     const ladderX = -6.1;
     const ladderZ = siloZ + siloR + 0.24;
     for (const lx of [-0.22, 0.22]) {
-      addMesh2(new CylinderGeometry(0.022, 0.022, siloH + 1.2, 8), mats.darkSteel, root, {
+      addMesh2(new CylinderGeometry(0.022, 0.022, siloH + 1.2, 8), mats.safetyRailYellow, root, {
         pos: [ladderX + lx, (siloH + 1.2) * 0.5 + 0.5, ladderZ]
       });
     }
     for (let y = 1; y <= siloH + 1.4; y += 0.36) {
-      addMesh2(new CylinderGeometry(0.014, 0.014, 0.46, 8), mats.brushedSteel, root, {
+      addMesh2(new CylinderGeometry(0.014, 0.014, 0.46, 8), mats.safetyRailYellow, root, {
         pos: [ladderX, y, ladderZ],
         rot: [0, 0, Math.PI / 2]
       });
     }
     for (let y = 3.2; y <= siloH + 1.2; y += 1.25) {
-      addMesh2(new TorusGeometry(0.38, 0.016, 6, 16, Math.PI * 1.4), mats.darkSteel, root, {
+      addMesh2(new TorusGeometry(0.38, 0.016, 6, 16, Math.PI * 1.4), mats.safetyRailYellow, root, {
         pos: [ladderX, y, ladderZ + 0.28],
         rot: [Math.PI / 2, 0, -Math.PI * 0.2]
       });
@@ -37764,12 +38296,12 @@ header:has(+ #msg + .yard){padding:0 12px}
       pos: [-6.1, catY, siloZ]
     });
     for (const cz of [siloZ - 0.54, siloZ + 0.54]) {
-      addMesh2(new CylinderGeometry(0.026, 0.026, 14.8, 8), mats.brushedSteel, root, {
+      addMesh2(new CylinderGeometry(0.026, 0.026, 14.8, 8), mats.safetyRailYellow, root, {
         pos: [-6.1, catY + 1.05, cz],
         rot: [0, 0, Math.PI / 2]
       });
       for (let tx = -13.2; tx <= 1.01; tx += 1.42) {
-        addMesh2(new CylinderGeometry(0.024, 0.024, 1.05, 8), mats.brushedSteel, root, {
+        addMesh2(new CylinderGeometry(0.024, 0.024, 1.05, 8), mats.safetyRailYellow, root, {
           pos: [tx, catY + 0.52, cz]
         });
       }
@@ -37844,25 +38376,51 @@ header:has(+ #msg + .yard){padding:0 12px}
           cast: false
         });
       }
-      const flood = new PointLight(16764810, 16, 28, 1.5);
-      flood.position.set(px2, 9.8, pz2 + 0.6);
-      root.add(flood);
-      floodLights.push(flood);
     }
-    for (let fx = -24; fx <= 24; fx += 4) {
-      addMesh2(new CylinderGeometry(0.04, 0.04, 2.2, 8), mats.darkSteel, root, {
-        pos: [fx, 1.1, -21.5],
+    const plantFacade = new Group();
+    plantFacade.position.set(2, 0, -21.2);
+    root.add(plantFacade);
+    addMesh2(new BoxGeometry(54, 3, 0.6), mats.plantCmu, plantFacade, {
+      pos: [0, 1.5, 0],
+      cast: false
+    });
+    addMesh2(new BoxGeometry(54, 0.14, 0.68), mats.safetyRailYellow, plantFacade, {
+      pos: [0, 3.06, 0],
+      cast: false
+    });
+    addMesh2(new BoxGeometry(54, 6.2, 0.62), mats.plantCladding, plantFacade, {
+      pos: [0, 6.2, 0],
+      cast: false
+    });
+    const clerestoryMat = new MeshStandardMaterial({
+      color: 13952757,
+      emissive: 10405350,
+      emissiveIntensity: 0.42,
+      roughness: 0.25,
+      metalness: 0.15
+    });
+    addMesh2(new PlaneGeometry(50, 0.95), clerestoryMat, plantFacade, {
+      pos: [0, 7.6, 0.33],
+      cast: false
+    });
+    for (let px2 = -24; px2 <= 24; px2 += 6) {
+      addMesh2(new BoxGeometry(0.28, 9.4, 0.8), mats.darkSteel, plantFacade, {
+        pos: [px2, 4.7, 0.06],
         cast: false
       });
     }
-    addMesh2(new BoxGeometry(48, 0.06, 0.06), mats.darkSteel, root, {
-      pos: [0, 2.1, -21.5],
-      cast: false
-    });
-    const pile = addMesh2(new ConeGeometry(3.4, 2.2, 14), mats.gravelRock, root, {
-      pos: [17.5, 1.08, -16.2]
-    });
-    pile.scale.set(1.3, 1, 0.95);
+    for (const [py2, pMat] of [
+      [4.4, mats.stainless],
+      [4.85, mats.brushedSteel],
+      [5.25, mats.safetyRailYellow]
+    ]) {
+      addMesh2(new CylinderGeometry(0.085, 0.085, 48, 10), pMat, plantFacade, {
+        pos: [0, py2, 0.55],
+        rot: [0, 0, Math.PI / 2],
+        cast: false
+      });
+    }
+    floodLights.push(...canopyLedLights);
     return {
       group: root,
       jboxGroup,
@@ -37887,8 +38445,8 @@ header:has(+ #msg + .yard){padding:0 12px}
   }
 
   // src/truck/scene.js
-  var OVERVIEW_POS = new Vector3(14.4, 8.6, 17.6);
-  var OVERVIEW_TARGET = new Vector3(-0.9, 1.85, -2);
+  var OVERVIEW_POS = new Vector3(12.2, 4.75, 15.2);
+  var OVERVIEW_TARGET = new Vector3(-0.6, 1.9, -1.6);
   var TIRE_RADIUS = 0.52;
   var MODULE_CENTERS = [-6.12, 0, 6.12];
   var MAX_MODULE_SAG = 0.013;
@@ -37919,22 +38477,21 @@ header:has(+ #msg + .yard){padding:0 12px}
     c.height = 512;
     const ctx = c.getContext("2d");
     const g = ctx.createLinearGradient(0, 0, 0, 512);
-    g.addColorStop(0, "#15212f");
-    g.addColorStop(0.24, "#2f4254");
-    g.addColorStop(0.41, "#626d75");
-    g.addColorStop(0.47, "#b6885b");
-    g.addColorStop(0.515, "#ebb06c");
-    g.addColorStop(0.56, "#66503f");
-    g.addColorStop(0.68, "#2c2723");
-    g.addColorStop(1, "#161513");
+    g.addColorStop(0, "#354b62");
+    g.addColorStop(0.24, "#5d7b96");
+    g.addColorStop(0.42, "#9bb4c8");
+    g.addColorStop(0.49, "#d2e1ed");
+    g.addColorStop(0.53, "#b8c7d4");
+    g.addColorStop(0.62, "#6c7680");
+    g.addColorStop(1, "#3c434a");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 1024, 512);
-    for (const cx of [88, 1112]) {
-      const sg = ctx.createRadialGradient(cx, 232, 8, cx, 232, 230);
-      sg.addColorStop(0, "rgba(255,244,210,0.92)");
-      sg.addColorStop(0.22, "rgba(255,198,122,0.58)");
-      sg.addColorStop(0.58, "rgba(232,148,78,0.22)");
-      sg.addColorStop(1, "rgba(232,148,78,0)");
+    for (const cx of [140, 1164]) {
+      const sg = ctx.createRadialGradient(cx, 198, 12, cx, 198, 250);
+      sg.addColorStop(0, "rgba(255,253,246,0.92)");
+      sg.addColorStop(0.28, "rgba(232,243,255,0.56)");
+      sg.addColorStop(0.62, "rgba(200,222,242,0.22)");
+      sg.addColorStop(1, "rgba(200,222,242,0)");
       ctx.fillStyle = sg;
       ctx.fillRect(0, 0, 1024, 512);
     }
@@ -38397,8 +38954,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       beamGroup.scale.set(beamLen, beamLen, beamLen);
       coreShaft.uniforms.uTime.value = tSec;
       outerShaft.uniforms.uTime.value = tSec;
-      coreShaft.uniforms.uOpacity.value = coreShaft.maxOpacity * strength;
-      outerShaft.uniforms.uOpacity.value = outerShaft.maxOpacity * strength;
+      coreShaft.uniforms.uOpacity.value = coreShaft.maxOpacity * 0.42 * strength;
+      outerShaft.uniforms.uOpacity.value = outerShaft.maxOpacity * 0.42 * strength;
       dustPoints.visible = true;
       beamDir.subVectors(targetPos, lightPos).normalize();
       const posAttr = dustGeo.attributes.position;
@@ -38653,10 +39210,10 @@ header:has(+ #msg + .yard){padding:0 12px}
   }
   function createTruckYardScene(host, callbacks = {}) {
     const scene = new Scene();
-    const OUTDOOR_FOG_COLOR = new Color(4274740);
-    const PIT_FOG_COLOR = new Color(725013);
-    scene.background = new Color(2305336);
-    scene.fog = new FogExp2(OUTDOOR_FOG_COLOR.getHex(), 0.0105);
+    const OUTDOOR_FOG_COLOR = new Color(9413042);
+    const PIT_FOG_COLOR = new Color(1449768);
+    scene.background = new Color(7111318);
+    scene.fog = new FogExp2(OUTDOOR_FOG_COLOR.getHex(), 52e-4);
     const skyDome = makeSkyDome();
     scene.add(skyDome);
     const camera = new PerspectiveCamera(42, 1, 0.04, 190);
@@ -38665,7 +39222,7 @@ header:has(+ #msg + .yard){padding:0 12px}
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = PCFSoftShadowMap;
     gl.toneMapping = ACESFilmicToneMapping;
-    gl.toneMappingExposure = 1.12;
+    gl.toneMappingExposure = 0.98;
     gl.outputColorSpace = SRGBColorSpace;
     host.append(gl.domElement);
     const envTex = buildYardEnv(gl);
@@ -38679,10 +39236,10 @@ header:has(+ #msg + .yard){padding:0 12px}
     controls.target.copy(OVERVIEW_TARGET);
     camera.position.copy(OVERVIEW_POS);
     controls.update();
-    const hemi = new HemisphereLight(9221336, 2827294, 0.66);
+    const hemi = new HemisphereLight(12770546, 3291714, 0.58);
     scene.add(hemi);
-    const sun = new DirectionalLight(16763784, 2.75);
-    sun.position.set(-24, 13.5, 14.5);
+    const sun = new DirectionalLight(16186111, 1.95);
+    sun.position.set(16, 22, 18);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -22;
@@ -38694,13 +39251,13 @@ header:has(+ #msg + .yard){padding:0 12px}
     sun.shadow.bias = -35e-5;
     sun.shadow.normalBias = 0.018;
     scene.add(sun);
-    const skyFill = new DirectionalLight(10406130, 1.15);
-    skyFill.position.set(20, 10.5, -11.5);
+    const skyFill = new DirectionalLight(10143468, 0.98);
+    skyFill.position.set(-20, 12.5, -10.5);
     scene.add(skyFill);
-    const chromeRim = new DirectionalLight(16757860, 0.55);
-    chromeRim.position.set(14, 4.2, 19.5);
+    const chromeRim = new DirectionalLight(14479103, 0.55);
+    chromeRim.position.set(14, 5.2, 19.5);
     scene.add(chromeRim);
-    const pitAmbient = new PointLight(4150376, 0.26, 13, 1.6);
+    const pitAmbient = new PointLight(7244196, 0.55, 14, 1.5);
     pitAmbient.position.set(0, -1.05, 0);
     scene.add(pitAmbient);
     const pitRimLight = new PointLight(11458298, 0, 3.8, 1.7);
@@ -39188,29 +39745,29 @@ header:has(+ #msg + .yard){padding:0 12px}
       const lightLerp = 1 - Math.exp(-7.5 * dt);
       sun.castShadow = !inPit;
       workLight.castShadow = inPit;
-      workLight.intensity = MathUtils.lerp(workLight.intensity, inPit ? 26 : 0, 0.16);
-      workSpill.intensity = MathUtils.lerp(workSpill.intensity, inPit ? 6.8 : 0, 0.16);
-      sun.intensity = MathUtils.lerp(sun.intensity, inPit ? 0.18 : 2.75, lightLerp);
-      skyFill.intensity = MathUtils.lerp(skyFill.intensity, inPit ? 0.16 : 1.15, lightLerp);
-      chromeRim.intensity = MathUtils.lerp(chromeRim.intensity, inPit ? 0 : 0.55, lightLerp);
-      hemi.intensity = MathUtils.lerp(hemi.intensity, inPit ? 0.14 : 0.66, lightLerp);
-      pitAmbient.intensity = MathUtils.lerp(pitAmbient.intensity, inPit ? 0.44 : 0.26, lightLerp);
-      pitRimLight.intensity = MathUtils.lerp(pitRimLight.intensity, inPit ? 2.35 : 0, lightLerp);
+      workLight.intensity = MathUtils.lerp(workLight.intensity, inPit ? 5.8 : 0, 0.16);
+      workSpill.intensity = MathUtils.lerp(workSpill.intensity, inPit ? 1.45 : 0, 0.16);
+      sun.intensity = MathUtils.lerp(sun.intensity, inPit ? 0.26 : 1.95, lightLerp);
+      skyFill.intensity = MathUtils.lerp(skyFill.intensity, inPit ? 0.24 : 0.85, lightLerp);
+      chromeRim.intensity = MathUtils.lerp(chromeRim.intensity, inPit ? 0 : 0.48, lightLerp);
+      hemi.intensity = MathUtils.lerp(hemi.intensity, inPit ? 0.28 : 0.58, lightLerp);
+      pitAmbient.intensity = MathUtils.lerp(pitAmbient.intensity, inPit ? 0.82 : 0.55, lightLerp);
+      pitRimLight.intensity = MathUtils.lerp(pitRimLight.intensity, inPit ? 0.95 : 0, lightLerp);
       const sumpAimFactor = inPit ? 1 - MathUtils.smoothstep(workLight.target.position.y, -1.55, -0.82) : 0;
-      const targetSumpBounce = inPit ? (0.42 + sumpAimFactor * 1.05) * (1 + 0.08 * Math.sin(tSec * 2.4)) : 0;
+      const targetSumpBounce = inPit ? (0.28 + sumpAimFactor * 0.55) * (1 + 0.08 * Math.sin(tSec * 2.4)) : 0;
       pitSumpBounce.intensity = MathUtils.lerp(pitSumpBounce.intensity, targetSumpBounce, lightLerp);
       if (Array.isArray(yard.floodLights)) {
-        const targetFlood = inPit ? 3 : 14.5;
+        const targetFlood = inPit ? 2 : 9.5;
         for (const fl of yard.floodLights) {
           fl.intensity = MathUtils.lerp(fl.intensity, targetFlood, lightLerp);
         }
       }
       signalRepeaterLight.intensity = MathUtils.lerp(signalRepeaterLight.intensity, inPit ? 0.45 : 1.35, lightLerp);
       scene.fog.color.lerp(inPit ? PIT_FOG_COLOR : OUTDOOR_FOG_COLOR, lightLerp);
-      scene.fog.density = MathUtils.lerp(scene.fog.density, inPit ? 0.036 : 0.0105, lightLerp);
-      gl.toneMappingExposure = MathUtils.lerp(gl.toneMappingExposure, inPit ? 1.04 : 1.12, lightLerp);
+      scene.fog.density = MathUtils.lerp(scene.fog.density, inPit ? 0.024 : 52e-4, lightLerp);
+      gl.toneMappingExposure = MathUtils.lerp(gl.toneMappingExposure, inPit ? 1.02 : 0.98, lightLerp);
       torchDeploy = MathUtils.lerp(torchDeploy, inPit ? 1 : 0, 1 - Math.exp(-10 * dt));
-      const beamStrength = MathUtils.clamp(workLight.intensity / 26, 0, 1);
+      const beamStrength = MathUtils.clamp(workLight.intensity / 5.8, 0, 1);
       camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
       camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
       camFwd.setFromMatrixColumn(camera.matrixWorld, 2).multiplyScalar(-1).normalize();
@@ -39231,7 +39788,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         else handheldTorch.group.quaternion.slerp(tmpTargetQuat, 1 - Math.exp(-16 * dt));
         handheldTorch.group.updateMatrixWorld(true);
         const pulse = 1 + Math.sin(tSec * 2.5) * 0.06;
-        handheldTorch.lensMat.emissiveIntensity = beamStrength * 2.5 * pulse;
+        handheldTorch.lensMat.emissiveIntensity = beamStrength * 1.15 * pulse;
         handheldTorch.ledPipMat.emissiveIntensity = beamStrength * 1.9;
         tmpLensWorld.copy(handheldTorch.lensLocalOffset);
         handheldTorch.group.localToWorld(tmpLensWorld);
@@ -39704,6 +40261,11 @@ header:has(+ #msg + .yard){padding:0 12px}
     let redPort = null;
     let blackPort = null;
     let activeLead = "red";
+    let clipCom = false;
+    let backlightOn = false;
+    let holdValue = null;
+    let activeCell = 0;
+    let readingLog = [];
     let draggingProbe = null;
     let dragXY = { x: 0, y: 0 };
     let trimTurns = [0, 0, 0, 0, 0, 0];
@@ -39801,7 +40363,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         <div class="jbox-header">
           <div>
             <small>NEMA 4X 6-CELL SUMMING BOX \xB7 RLCSP1 (450\u03A9 IN / 480\u03A9 OUT / 348\u03A9 DIAG) \xB7 10V EXC</small>
-            <h3>Drag Red (+V) &amp; Black (COM) probes onto brass screws \u2014 or tap COM then drag Red</h3>
+            <h3>Step cells &amp; bridge pairs, clip COM, or drag/click brass screws (L-Click Red \xB7 R-Click Blk)</h3>
           </div>
           <div class="jbox-head-btns">
             <button data-ty="jbox-pwr" class="jbox-pwr-btn">IND PWR: ON</button>
@@ -39811,38 +40373,25 @@ header:has(+ #msg + .yard){padding:0 12px}
           </div>
         </div>
         <div class="jbox-stage">
-          <div class="jbox-pcb">
-            <svg class="jbox-wires" viewBox="0 0 600 380" preserveAspectRatio="none"></svg>
-            <div class="jbox-rows"></div>
+          <div class="jbox-pcb-col">
+            ${renderProbeToolbarHtml("data-ty", CELL_NAMES, 0, false)}
+            <div class="jbox-pcb">
+              <svg class="jbox-wires" viewBox="0 0 600 380" preserveAspectRatio="none"></svg>
+              <div class="jbox-rows"></div>
+            </div>
+            ${renderFlukeTapeHtml("data-ty")}
           </div>
-          <div class="fluke-body">
-            <div class="fluke-top"><span>FLUKE-STYLE 87V</span><span>TRUE RMS</span></div>
-            <div class="fluke-lcd">
-              <small class="fluke-mode-lbl">DC / AUTO</small>
-              <div class="fluke-readout-row">
-                <div class="fluke-ghost">88.888</div>
-                <output class="fluke-val">\u2014 \u2014 \u2014</output>
-              </div>
-              ${renderFlukeBargraphHtml()}
-            </div>
-            <div class="fluke-dial-row">
-              <button data-ty="fluke-dc" class="dial-btn active">V/mV DC</button>
-              <button data-ty="fluke-ohms" class="dial-btn">\u03A9 OHMS</button>
-              <button data-ty="fluke-shield" class="dial-btn">50V M\u03A9 SHLD</button>
-            </div>
-            <div class="fluke-controls">
-              <button data-ty="lead-red" data-drag-probe="red" class="lead-btn red-lead">+V RED</button>
-              <button data-ty="lead-black" data-drag-probe="black" class="lead-btn blk-lead">COM BLK</button>
-              <button data-ty="lead-clear" class="lead-btn">CLR</button>
-            </div>
-            <div class="fluke-screw-fix">
+          ${renderFlukeMeterHtml({
+      attr: "data-ty",
+      bargraphHtml: renderFlukeBargraphHtml(),
+      extraControlsHtml: `<div class="fluke-screw-fix">
               <small>EXCITATION LUG SERVICE (TIGHTEN / RE-TERMINATE)</small>
               <div class="fluke-screw-row">
                 ${CELL_NAMES.map((n, i) => `<button data-ty="tighten-${i}">${n}</button>`).join("")}
               </div>
-            </div>
-            <p class="fluke-tip"><b>V/mV DC:</b> E+\u2194E\u2212 = 10.000 V, S+\u2194S\u2212 \u2248 2.133 mV empty.<br><b>\u03A9 / 50V M\u03A9:</b> Switch <b>IND PWR OFF</b> first! 450\u03A9 In / 480\u03A9 Out / ~348\u03A9 diagonals / SHLD &gt; 1,000 M\u03A9.</p>
-          </div>
+            </div>`,
+      tipHtml: `<b>V/mV DC:</b> E+\u2194E\u2212 = 10.000 V, S+\u2194S\u2212 \u2248 2.133 mV empty.<br><b>\u03A9 / 50V M\u03A9:</b> Switch <b>IND PWR OFF</b> first! 450\u03A9 In / 480\u03A9 Out / ~348\u03A9 diag / SHLD &gt;1,000 M\u03A9.`
+    })}
         </div>
       </div>
     </section>
@@ -40006,16 +40555,17 @@ header:has(+ #msg + .yard){padding:0 12px}
         pwrOn: s.pwrOn,
         jitter
       });
-      out.textContent = reading.text;
+      const shownText = holdValue !== null ? holdValue : reading.text;
+      out.textContent = shownText;
       lcd?.classList.toggle("fluke-warn", !!reading.warning);
       liveOhmsWarnActive = !!reading.liveOhmsViolation;
       updateFlukeBargraph(
         lcd,
-        computeFlukeBarState(reading.text, flukeMode, {
-          connected: redPort !== null && blackPort !== null,
+        computeFlukeBarState(shownText, flukeMode, {
+          connected: redPort !== null && blackPort !== null || holdValue !== null,
           pwrOn: s.pwrOn,
-          drifting: isProbingMoistureDrift(),
-          jitter,
+          drifting: holdValue === null && isProbingMoistureDrift(),
+          jitter: holdValue === null ? jitter : 0,
           phase: (s.driftPhase || 0) + barPhase
         })
       );
@@ -40038,8 +40588,9 @@ header:has(+ #msg + .yard){padding:0 12px}
           tx = (br.left + br.width / 2 - rect.left) / rect.width * 600;
           ty = (br.top + br.height / 2 - rect.top) / rect.height * 380;
         } else {
-          return "";
+          return renderDockedLeadSvg(renderFlukeLeadSvg, which, 380);
         }
+        const gator = which === "black" && clipCom && portIdx !== null ? renderAlligatorBadgeSvg(tx, ty) : "";
         return renderFlukeLeadSvg({
           which,
           tx,
@@ -40050,22 +40601,11 @@ header:has(+ #msg + .yard){padding:0 12px}
           darkColor,
           hiColor,
           arcFlash: arcFlashActive && redPort !== null && blackPort !== null
-        });
+        }) + gator;
       };
       svg.innerHTML = leadSvg("black", blackPort, "#20262d", "#0b0e11", "#6b7785", 540) + leadSvg("red", redPort, "#d9372a", "#74150e", "#ff8d82", 575);
     }
-    function connectProbe(which, idx) {
-      sfx.probeTouch?.();
-      tel.probes++;
-      if (which === "red") {
-        redPort = idx;
-        if (blackPort === idx) blackPort = null;
-        activeLead = "black";
-      } else {
-        blackPort = idx;
-        if (redPort === idx) redPort = null;
-        activeLead = "red";
-      }
+    function evaluateProbePairTelemetry() {
       let triggerOverload = false;
       if (redPort !== null && blackPort !== null) {
         const c1 = Math.floor(redPort / 5), c2 = Math.floor(blackPort / 5), p1 = redPort % 5, p2 = blackPort % 5;
@@ -40097,6 +40637,39 @@ header:has(+ #msg + .yard){padding:0 12px}
           }
         }
       }
+      return triggerOverload;
+    }
+    function snapProbePair(rIdx, bIdx) {
+      sfx.probeTouch?.();
+      tel.probes++;
+      holdValue = null;
+      redPort = rIdx;
+      blackPort = bIdx;
+      activeCell = Math.floor(rIdx / 5);
+      activeLead = "red";
+      const triggerOverload = evaluateProbePairTelemetry();
+      renderJbox();
+      triggerTermGlint(host, rIdx);
+      triggerTermGlint(host, bIdx);
+      if (triggerOverload) flashOverloadArc();
+    }
+    function connectProbe(which, idx) {
+      sfx.probeTouch?.();
+      tel.probes++;
+      holdValue = null;
+      const effective = clipCom && blackPort !== null && which !== "black" ? "red" : which;
+      if (effective === "red") {
+        redPort = idx;
+        if (blackPort === idx && !clipCom) blackPort = null;
+        activeCell = Math.floor(idx / 5);
+        activeLead = clipCom && blackPort !== null ? "red" : "black";
+      } else {
+        blackPort = idx;
+        if (redPort === idx) redPort = null;
+        activeCell = Math.floor(idx / 5);
+        activeLead = "red";
+      }
+      const triggerOverload = evaluateProbePairTelemetry();
       renderJbox();
       triggerTermGlint(host, idx);
       if (triggerOverload) flashOverloadArc();
@@ -40173,6 +40746,18 @@ header:has(+ #msg + .yard){padding:0 12px}
         }
       }
       scene.setActiveProbeChannel?.(redCh >= 0 ? redCh : blkCh);
+      updateBenchWidgets(host, {
+        attr: "data-ty",
+        cellNames: CELL_NAMES,
+        activeCell,
+        flukeMode,
+        redPort,
+        blackPort,
+        clipCom,
+        backlightOn,
+        holdValue,
+        readingLog
+      });
       updateMeterLive(0);
       requestAnimationFrame(drawFlukeLeads);
     }
@@ -40330,6 +40915,9 @@ header:has(+ #msg + .yard){padding:0 12px}
       truckMoving = false;
       targetTruckPos = "off";
       redPort = blackPort = null;
+      clipCom = false;
+      holdValue = null;
+      readingLog = [];
       trimTurns = [0, 0, 0, 0, 0, 0];
       liveOhmsWarnActive = false;
       nemaMsg = "160,000 \xD7 20 lb \xB7 NIST H44 Class III L";
@@ -40486,6 +41074,13 @@ header:has(+ #msg + .yard){padding:0 12px}
         `Loaded ${TRUCK_FAULT_META[kind].short} scenario on the 60-ft weighbridge.`
       );
     });
+    host.addEventListener("contextmenu", (e) => {
+      const term = e.target.closest("[data-term]");
+      if (term && showJbox) {
+        e.preventDefault();
+        connectProbe("black", Number(term.dataset.term));
+      }
+    });
     host.addEventListener("click", (e) => {
       const dwBtn = e.target.closest("[data-ty-dw]");
       if (dwBtn) {
@@ -40540,7 +41135,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       }
       const term = e.target.closest("[data-term]");
       if (term && showJbox) {
-        connectProbe(activeLead, Number(term.dataset.term));
+        connectProbe(clipCom && blackPort !== null ? "red" : activeLead, Number(term.dataset.term));
         return;
       }
       const btn = e.target.closest("[data-ty]");
@@ -40625,40 +41220,83 @@ header:has(+ #msg + .yard){padding:0 12px}
       } else if (act.startsWith("svc-")) {
         const kind = act.slice(4);
         runService(kind, crouchCell >= 0 ? crouchCell : 0);
-      } else if (act === "fluke-dc") {
-        flukeMode = "dc";
-        sfx.keyBeep();
-        renderJbox();
-      } else if (act === "fluke-ohms") {
-        flukeMode = "ohms";
+      } else if (act === "fluke-dc" || act === "fluke-ohms" || act === "fluke-shield" || act === "fluke-cycle") {
+        const nextMode = act === "fluke-cycle" ? flukeMode === "dc" ? "ohms" : flukeMode === "ohms" ? "shield" : "dc" : act.slice(6);
+        flukeMode = nextMode;
+        holdValue = null;
         sfx.keyBeep();
         let overload = false;
-        if (s.pwrOn && redPort !== null && blackPort !== null) {
-          if (!liveOhmsWarnActive) recordLiveOhmsViolation();
-          overload = true;
-        } else if (!s.pwrOn && redPort !== null && blackPort !== null) {
-          tel.probedOhms = true;
-          logStep(tel, "RLCSP1 \u03A9 bridge check");
-        }
-        renderJbox();
-        if (overload) flashOverloadArc();
-      } else if (act === "fluke-shield") {
-        flukeMode = "shield";
-        sfx.keyBeep();
-        let overload = false;
-        if (s.pwrOn && redPort !== null && blackPort !== null) {
-          statusHint = "METER SAFETY: Switch IND PWR OFF before 50V M\u03A9 insulation testing!";
-          q(".pb-hint-text").textContent = statusHint;
-          overload = true;
-        } else if (!s.pwrOn && redPort !== null && blackPort !== null) {
-          const p1 = redPort % 5, p2 = blackPort % 5;
-          if (p1 === 4 !== (p2 === 4)) {
-            tel.probedShield = true;
-            logStep(tel, "50V M\u03A9 shield test");
+        if (nextMode === "ohms") {
+          if (s.pwrOn && redPort !== null && blackPort !== null) {
+            if (!liveOhmsWarnActive) recordLiveOhmsViolation();
+            overload = true;
+          } else if (!s.pwrOn && redPort !== null && blackPort !== null) {
+            tel.probedOhms = true;
+            logStep(tel, "RLCSP1 \u03A9 bridge check");
+          }
+        } else if (nextMode === "shield") {
+          if (s.pwrOn && redPort !== null && blackPort !== null) {
+            statusHint = "METER SAFETY: Switch IND PWR OFF before 50V M\u03A9 insulation testing!";
+            q(".pb-hint-text").textContent = statusHint;
+            overload = true;
+          } else if (!s.pwrOn && redPort !== null && blackPort !== null) {
+            const p1 = redPort % 5, p2 = blackPort % 5;
+            if (p1 === 4 !== (p2 === 4)) {
+              tel.probedShield = true;
+              logStep(tel, "50V M\u03A9 shield test");
+            }
           }
         }
         renderJbox();
         if (overload) flashOverloadArc();
+      } else if (act === "fluke-light") {
+        backlightOn = !backlightOn;
+        sfx.keyBeep();
+        renderJbox();
+      } else if (act === "fluke-hold") {
+        sfx.keyBeep();
+        holdValue = holdValue === null ? q(".fluke-val")?.textContent || "\u2014 \u2014 \u2014" : null;
+        renderJbox();
+      } else if (act === "fluke-log") {
+        sfx.keyBeep();
+        if (redPort !== null && blackPort !== null) {
+          const val = q(".fluke-val")?.textContent || "\u2014 \u2014 \u2014";
+          const c1 = Math.floor(redPort / 5), c2 = Math.floor(blackPort / 5);
+          const pair = c1 === c2 ? `${CELL_NAMES[c1]} ${formatPortName(redPort, CELL_NAMES).split(" ")[1]}\u2194${formatPortName(blackPort, CELL_NAMES).split(" ")[1]}` : `${formatPortName(redPort, CELL_NAMES)}\u2194${formatPortName(blackPort, CELL_NAMES)}`;
+          const warn2 = q(".fluke-lcd")?.classList.contains("fluke-warn");
+          readingLog.unshift({ pair, val, red: redPort, black: blackPort, mode: flukeMode, warn: warn2 });
+          if (readingLog.length > 8) readingLog.length = 8;
+          renderJbox();
+        }
+      } else if (act === "log-clear") {
+        readingLog = [];
+        sfx.keyBeep();
+        renderJbox();
+      } else if (act.startsWith("log-recall-")) {
+        const entry = readingLog[Number(act.slice(11))];
+        if (entry) {
+          flukeMode = entry.mode;
+          snapProbePair(entry.red, entry.black);
+        }
+      } else if (act === "step-prev" || act === "step-next") {
+        const dir = act === "step-next" ? 1 : -1;
+        activeCell = (activeCell + dir + 6) % 6;
+        if (redPort !== null && blackPort !== null && Math.floor(redPort / 5) === Math.floor(blackPort / 5)) {
+          snapProbePair(activeCell * 5 + redPort % 5, activeCell * 5 + blackPort % 5);
+        } else if (clipCom && blackPort !== null && redPort !== null) {
+          connectProbe("red", activeCell * 5 + redPort % 5);
+        } else {
+          sfx.keyBeep();
+          renderJbox();
+        }
+      } else if (act.startsWith("pair-")) {
+        const pair = resolvePairPorts(act.slice(5), activeCell, 6);
+        if (pair) snapProbePair(pair.red, pair.black);
+      } else if (act === "lead-clip") {
+        clipCom = !clipCom;
+        if (clipCom) activeLead = blackPort === null ? "black" : "red";
+        sfx.probeTouch?.();
+        renderJbox();
       } else if (act === "lead-red") {
         activeLead = "red";
         sfx.probeTouch?.();
@@ -40669,6 +41307,8 @@ header:has(+ #msg + .yard){padding:0 12px}
         renderJbox();
       } else if (act === "lead-clear") {
         redPort = blackPort = null;
+        clipCom = false;
+        holdValue = null;
         activeLead = "red";
         liveOhmsWarnActive = false;
         sfx.probeTouch?.();
@@ -45813,8 +46453,8 @@ header:has(+ #msg + .yard){padding:0 12px}
       group.add(mesh);
       return { mesh, mat, baseOpacity };
     }
-    const core = makeLayer(0.016, 0.22, 15661055, 0.095, 2.15);
-    const spill = makeLayer(0.032, 0.44, 11984122, 0.048, 1.75);
+    const core = makeLayer(0.016, 0.2, 16774114, 0.034, 2.25);
+    const spill = makeLayer(0.032, 0.4, 14413567, 0.018, 1.85);
     function update(origin, target, strength, tSec) {
       const s = MathUtils.clamp(strength, 0, 1);
       group.visible = s > 5e-3;
@@ -47130,9 +47770,9 @@ header:has(+ #msg + .yard){padding:0 12px}
       const inspecting = inspectTarget !== "overview";
       keyLight.castShadow = !inspecting;
       workLight.castShadow = inspecting;
-      workLight.intensity = MathUtils.lerp(workLight.intensity, inspecting ? 26 : 0, 0.16);
-      workSpill.intensity = MathUtils.lerp(workSpill.intensity, inspecting ? 7.2 : 0, 0.16);
-      workBounce.intensity = MathUtils.lerp(workBounce.intensity, inspecting ? 2.3 : 0, 0.16);
+      workLight.intensity = MathUtils.lerp(workLight.intensity, inspecting ? 7.2 : 0, 0.16);
+      workSpill.intensity = MathUtils.lerp(workSpill.intensity, inspecting ? 1.9 : 0, 0.16);
+      workBounce.intensity = MathUtils.lerp(workBounce.intensity, inspecting ? 0.48 : 0, 0.16);
       hemi.intensity = MathUtils.lerp(hemi.intensity, inspecting ? 0.28 : 0.58, 0.1);
       keyLight.intensity = MathUtils.lerp(keyLight.intensity, inspecting ? 1.15 : 2.35, 0.1);
       vesselArchLight.intensity = MathUtils.lerp(vesselArchLight.intensity, inspecting ? 0.34 : 0.72, 0.1);
@@ -47141,7 +47781,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
       camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
       camFwd.setFromMatrixColumn(camera.matrixWorld, 2).multiplyScalar(-1).normalize();
-      const beamPower = MathUtils.clamp(workLight.intensity / 26, 0, 1);
+      const beamPower = MathUtils.clamp(workLight.intensity / 7.2, 0, 1);
       if (workLight.intensity > 0.05) {
         workLight.target.position.lerp(workAimTarget, 0.3);
         workSpill.target.position.lerp(workAimTarget, 0.24);
@@ -47160,7 +47800,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         else handheldTorch.group.quaternion.slerp(tmpTargetQuat, 1 - Math.exp(-16 * dt));
         handheldTorch.group.updateMatrixWorld(true);
         const pulse = 1 + Math.sin(tSec * 2.55) * 0.06;
-        handheldTorch.lensMat.emissiveIntensity = beamPower * 2.45 * pulse;
+        handheldTorch.lensMat.emissiveIntensity = beamPower * 1.15 * pulse;
         handheldTorch.ledPipMat.emissiveIntensity = beamPower * 1.85;
         tmpLensWorld.copy(handheldTorch.lensLocalOffset);
         handheldTorch.group.localToWorld(tmpLensWorld);
@@ -47751,6 +48391,11 @@ header:has(+ #msg + .yard){padding:0 12px}
     let redPort = null;
     let blackPort = null;
     let activeLead = "red";
+    let clipCom = false;
+    let backlightOn = false;
+    let holdValue = null;
+    let activeCell = 0;
+    let readingLog = [];
     let draggingProbe = null;
     let dragXY = { x: 0, y: 0 };
     let trimTurns = [0, 0, 0];
@@ -47857,7 +48502,7 @@ header:has(+ #msg + .yard){padding:0 12px}
         <div class="jbox-header">
           <div>
             <small>NEMA 4X 3-CELL JB4SS TANK J-BOX \xB7 385\u03A9 IN / 350\u03A9 OUT / 275\u03A9 DIAG \xB7 10V EXC</small>
-            <h3>Drag Red (+V) &amp; Black (COM) probes onto brass screws \u2014 or tap COM then drag Red</h3>
+            <h3>Step mounts &amp; bridge pairs, clip COM, or drag/click brass screws (L-Click Red \xB7 R-Click Blk)</h3>
           </div>
           <div class="jbox-head-btns">
             <button data-tk="jbox-pwr" class="jbox-pwr-btn">IND PWR: ON</button>
@@ -47867,32 +48512,19 @@ header:has(+ #msg + .yard){padding:0 12px}
           </div>
         </div>
         <div class="jbox-stage">
-          <div class="jbox-pcb">
-            <svg class="jbox-wires" viewBox="0 0 600 280" preserveAspectRatio="none"></svg>
-            <div class="jbox-rows"></div>
+          <div class="jbox-pcb-col">
+            ${renderProbeToolbarHtml("data-tk", MOUNT_NAMES, 0, true)}
+            <div class="jbox-pcb">
+              <svg class="jbox-wires" viewBox="0 0 600 280" preserveAspectRatio="none"></svg>
+              <div class="jbox-rows"></div>
+            </div>
+            ${renderFlukeTapeHtml("data-tk")}
           </div>
-          <div class="fluke-body">
-            <div class="fluke-top"><span>FLUKE-STYLE 87V</span><span>TRUE RMS</span></div>
-            <div class="fluke-lcd">
-              <small class="fluke-mode-lbl">DC / AUTO</small>
-              <div class="fluke-readout-row">
-                <div class="fluke-ghost">88.888</div>
-                <output class="fluke-val">\u2014 \u2014 \u2014</output>
-              </div>
-              ${renderFlukeBargraphHtml()}
-            </div>
-            <div class="fluke-dial-row">
-              <button data-tk="fluke-dc" class="dial-btn active">V/mV DC</button>
-              <button data-tk="fluke-ohms" class="dial-btn">\u03A9 OHMS</button>
-              <button data-tk="fluke-shield" class="dial-btn">50V M\u03A9 SHLD</button>
-            </div>
-            <div class="fluke-controls">
-              <button data-tk="lead-red" data-drag-probe="red" class="lead-btn red-lead">+V RED</button>
-              <button data-tk="lead-black" data-drag-probe="black" class="lead-btn blk-lead">COM BLK</button>
-              <button data-tk="lead-clear" class="lead-btn">CLR</button>
-            </div>
-            <p class="fluke-tip"><b>V/mV DC:</b> E+\u2194E\u2212 = 10.000 V, S+\u2194S\u2212 \u2248 3.000 mV empty.<br><b>\u03A9 / 50V M\u03A9:</b> Switch <b>IND PWR OFF</b> first! 385\u03A9 In / 350\u03A9 Out / ~275\u03A9 diag (5\u201312\u03A9 diff = overload). SHLD\u2194SHLD = 0.2\u03A9 (OL = open drain); Bridge\u2194SHLD &gt; 1,000 M\u03A9.</p>
-          </div>
+          ${renderFlukeMeterHtml({
+      attr: "data-tk",
+      bargraphHtml: renderFlukeBargraphHtml(),
+      tipHtml: `<b>V/mV DC:</b> E+\u2194E\u2212 = 10.000 V, S+\u2194S\u2212 \u2248 3.000 mV empty.<br><b>\u03A9 / 50V M\u03A9:</b> Switch <b>IND PWR OFF</b> first! 385\u03A9 In / 350\u03A9 Out / ~275\u03A9 diag. SHLD\u2194SHLD = 0.2\u03A9; Bridge\u2194SHLD &gt;1,000 M\u03A9.`
+    })}
         </div>
       </div>
     </section>
@@ -48083,17 +48715,18 @@ header:has(+ #msg + .yard){padding:0 12px}
         pwrOn: s.pwrOn,
         jitter
       });
-      out.textContent = reading.text;
+      const shownText = holdValue !== null ? holdValue : reading.text;
+      out.textContent = shownText;
       lcd?.classList.toggle("fluke-warn", !!reading.warning);
       liveOhmsWarnActive = !!reading.liveOhmsViolation;
       updateFlukeBargraph(
         lcd,
-        computeFlukeBarState(reading.text, flukeMode, {
-          connected: redPort !== null && blackPort !== null,
+        computeFlukeBarState(shownText, flukeMode, {
+          connected: redPort !== null && blackPort !== null || holdValue !== null,
           pwrOn: s.pwrOn,
-          drifting: isProbingMoistureDrift(),
-          emiNoise: isProbingAgitatorEmi(),
-          jitter,
+          drifting: holdValue === null && isProbingMoistureDrift(),
+          emiNoise: holdValue === null && isProbingAgitatorEmi(),
+          jitter: holdValue === null ? jitter : 0,
           phase: (s.driftPhase || 0) + barPhase
         })
       );
@@ -48116,8 +48749,9 @@ header:has(+ #msg + .yard){padding:0 12px}
           tx = (br.left + br.width / 2 - rect.left) / rect.width * 600;
           ty = (br.top + br.height / 2 - rect.top) / rect.height * 280;
         } else {
-          return "";
+          return renderDockedLeadSvg(renderFlukeLeadSvg, which, 280);
         }
+        const gator = which === "black" && clipCom && portIdx !== null ? renderAlligatorBadgeSvg(tx, ty) : "";
         return renderFlukeLeadSvg({
           which,
           tx,
@@ -48128,22 +48762,11 @@ header:has(+ #msg + .yard){padding:0 12px}
           darkColor,
           hiColor,
           arcFlash: arcFlashActive && redPort !== null && blackPort !== null
-        });
+        }) + gator;
       };
       svg.innerHTML = leadSvg("black", blackPort, "#20262d", "#0b0e11", "#6b7785", 540) + leadSvg("red", redPort, "#d9372a", "#74150e", "#ff8d82", 575);
     }
-    function connectProbe(which, idx) {
-      sfx.probeTouch?.();
-      tel.probes++;
-      if (which === "red") {
-        redPort = idx;
-        if (blackPort === idx) blackPort = null;
-        activeLead = "black";
-      } else {
-        blackPort = idx;
-        if (redPort === idx) redPort = null;
-        activeLead = "red";
-      }
+    function evaluateProbePairTelemetry() {
       let triggerOverload = false;
       if (redPort !== null && blackPort !== null) {
         const c1 = Math.floor(redPort / 5), c2 = Math.floor(blackPort / 5), p1 = redPort % 5, p2 = blackPort % 5;
@@ -48176,6 +48799,39 @@ header:has(+ #msg + .yard){padding:0 12px}
           }
         }
       }
+      return triggerOverload;
+    }
+    function snapProbePair(rIdx, bIdx) {
+      sfx.probeTouch?.();
+      tel.probes++;
+      holdValue = null;
+      redPort = rIdx;
+      blackPort = bIdx;
+      activeCell = Math.floor(rIdx / 5);
+      activeLead = "red";
+      const triggerOverload = evaluateProbePairTelemetry();
+      renderJbox();
+      triggerTermGlint(host, rIdx);
+      triggerTermGlint(host, bIdx);
+      if (triggerOverload) flashOverloadArc();
+    }
+    function connectProbe(which, idx) {
+      sfx.probeTouch?.();
+      tel.probes++;
+      holdValue = null;
+      const effective = clipCom && blackPort !== null && which !== "black" ? "red" : which;
+      if (effective === "red") {
+        redPort = idx;
+        if (blackPort === idx && !clipCom) blackPort = null;
+        activeCell = Math.floor(idx / 5);
+        activeLead = clipCom && blackPort !== null ? "red" : "black";
+      } else {
+        blackPort = idx;
+        if (redPort === idx) redPort = null;
+        activeCell = Math.floor(idx / 5);
+        activeLead = "red";
+      }
+      const triggerOverload = evaluateProbePairTelemetry();
       renderJbox();
       triggerTermGlint(host, idx);
       if (triggerOverload) flashOverloadArc();
@@ -48252,6 +48908,18 @@ header:has(+ #msg + .yard){padding:0 12px}
         }
       }
       scene.setActiveProbeChannel?.(redCh >= 0 ? redCh : blkCh);
+      updateBenchWidgets(host, {
+        attr: "data-tk",
+        cellNames: MOUNT_NAMES,
+        activeCell,
+        flukeMode,
+        redPort,
+        blackPort,
+        clipCom,
+        backlightOn,
+        holdValue,
+        readingLog
+      });
       updateMeterLive(0);
       requestAnimationFrame(drawFlukeLeads);
     }
@@ -48428,6 +49096,9 @@ header:has(+ #msg + .yard){padding:0 12px}
       loadMoving = false;
       targetLoadPos = "empty";
       redPort = blackPort = null;
+      clipCom = false;
+      holdValue = null;
+      readingLog = [];
       trimTurns = [0, 0, 0];
       liveOhmsWarnActive = false;
       nemaMsg = "20,000 \xD7 5 lb \xB7 3-Cell Process Vessel";
@@ -48579,6 +49250,13 @@ header:has(+ #msg + .yard){padding:0 12px}
         `Loaded ${TANK_FAULT_META[kind].short} scenario on the 20,000 lb batch tank.`
       );
     });
+    host.addEventListener("contextmenu", (e) => {
+      const term = e.target.closest("[data-term]");
+      if (term && showJbox) {
+        e.preventDefault();
+        connectProbe("black", Number(term.dataset.term));
+      }
+    });
     host.addEventListener("click", (e) => {
       const dwBtn = e.target.closest("[data-tk-dw]");
       if (dwBtn) {
@@ -48633,7 +49311,7 @@ header:has(+ #msg + .yard){padding:0 12px}
       }
       const term = e.target.closest("[data-term]");
       if (term && showJbox) {
-        connectProbe(activeLead, Number(term.dataset.term));
+        connectProbe(clipCom && blackPort !== null ? "red" : activeLead, Number(term.dataset.term));
         return;
       }
       const btn = e.target.closest("[data-tk]");
@@ -48713,41 +49391,84 @@ header:has(+ #msg + .yard){padding:0 12px}
         const kind = act.slice(4);
         const mIdx = mountIdxFromTarget(inspectTarget);
         runService(kind, mIdx >= 0 ? mIdx : 0);
-      } else if (act === "fluke-dc") {
-        flukeMode = "dc";
-        sfx.keyBeep();
-        renderJbox();
-      } else if (act === "fluke-ohms") {
-        flukeMode = "ohms";
+      } else if (act === "fluke-dc" || act === "fluke-ohms" || act === "fluke-shield" || act === "fluke-cycle") {
+        const nextMode = act === "fluke-cycle" ? flukeMode === "dc" ? "ohms" : flukeMode === "ohms" ? "shield" : "dc" : act.slice(6);
+        flukeMode = nextMode;
+        holdValue = null;
         sfx.keyBeep();
         let overload = false;
-        if (s.pwrOn && redPort !== null && blackPort !== null) {
-          if (!liveOhmsWarnActive) recordLiveOhmsViolation();
-          overload = true;
-        } else if (!s.pwrOn && redPort !== null && blackPort !== null) {
-          tel.probedOhms = true;
-          logStep(tel, "385\u03A9/350\u03A9 bridge check");
-        }
-        renderJbox();
-        if (overload) flashOverloadArc();
-      } else if (act === "fluke-shield") {
-        flukeMode = "shield";
-        sfx.keyBeep();
-        let overload = false;
-        if (s.pwrOn && redPort !== null && blackPort !== null) {
-          statusHint = "METER SAFETY: Switch IND PWR OFF before 50V M\u03A9 insulation testing!";
-          const el = q(".pb-hint-text");
-          if (el) el.textContent = statusHint;
-          overload = true;
-        } else if (!s.pwrOn && redPort !== null && blackPort !== null) {
-          const p1 = redPort % 5, p2 = blackPort % 5;
-          if (p1 === 4 || p2 === 4) {
-            tel.probedShield = true;
-            logStep(tel, "50V M\u03A9 shield / drain test");
+        if (nextMode === "ohms") {
+          if (s.pwrOn && redPort !== null && blackPort !== null) {
+            if (!liveOhmsWarnActive) recordLiveOhmsViolation();
+            overload = true;
+          } else if (!s.pwrOn && redPort !== null && blackPort !== null) {
+            tel.probedOhms = true;
+            logStep(tel, "385\u03A9/350\u03A9 bridge check");
+          }
+        } else if (nextMode === "shield") {
+          if (s.pwrOn && redPort !== null && blackPort !== null) {
+            statusHint = "METER SAFETY: Switch IND PWR OFF before 50V M\u03A9 insulation testing!";
+            const el = q(".pb-hint-text");
+            if (el) el.textContent = statusHint;
+            overload = true;
+          } else if (!s.pwrOn && redPort !== null && blackPort !== null) {
+            const p1 = redPort % 5, p2 = blackPort % 5;
+            if (p1 === 4 || p2 === 4) {
+              tel.probedShield = true;
+              logStep(tel, "50V M\u03A9 shield / drain test");
+            }
           }
         }
         renderJbox();
         if (overload) flashOverloadArc();
+      } else if (act === "fluke-light") {
+        backlightOn = !backlightOn;
+        sfx.keyBeep();
+        renderJbox();
+      } else if (act === "fluke-hold") {
+        sfx.keyBeep();
+        holdValue = holdValue === null ? q(".fluke-val")?.textContent || "\u2014 \u2014 \u2014" : null;
+        renderJbox();
+      } else if (act === "fluke-log") {
+        sfx.keyBeep();
+        if (redPort !== null && blackPort !== null) {
+          const val = q(".fluke-val")?.textContent || "\u2014 \u2014 \u2014";
+          const c1 = Math.floor(redPort / 5), c2 = Math.floor(blackPort / 5);
+          const pair = c1 === c2 ? `${MOUNT_NAMES[c1]} ${formatPortName(redPort, MOUNT_NAMES).split(" ")[1]}\u2194${formatPortName(blackPort, MOUNT_NAMES).split(" ")[1]}` : `${formatPortName(redPort, MOUNT_NAMES)}\u2194${formatPortName(blackPort, MOUNT_NAMES)}`;
+          const warn2 = q(".fluke-lcd")?.classList.contains("fluke-warn");
+          readingLog.unshift({ pair, val, red: redPort, black: blackPort, mode: flukeMode, warn: warn2 });
+          if (readingLog.length > 8) readingLog.length = 8;
+          renderJbox();
+        }
+      } else if (act === "log-clear") {
+        readingLog = [];
+        sfx.keyBeep();
+        renderJbox();
+      } else if (act.startsWith("log-recall-")) {
+        const entry = readingLog[Number(act.slice(11))];
+        if (entry) {
+          flukeMode = entry.mode;
+          snapProbePair(entry.red, entry.black);
+        }
+      } else if (act === "step-prev" || act === "step-next") {
+        const dir = act === "step-next" ? 1 : -1;
+        activeCell = (activeCell + dir + 3) % 3;
+        if (redPort !== null && blackPort !== null && Math.floor(redPort / 5) === Math.floor(blackPort / 5)) {
+          snapProbePair(activeCell * 5 + redPort % 5, activeCell * 5 + blackPort % 5);
+        } else if (clipCom && blackPort !== null && redPort !== null) {
+          connectProbe("red", activeCell * 5 + redPort % 5);
+        } else {
+          sfx.keyBeep();
+          renderJbox();
+        }
+      } else if (act.startsWith("pair-")) {
+        const pair = resolvePairPorts(act.slice(5), activeCell, 3);
+        if (pair) snapProbePair(pair.red, pair.black);
+      } else if (act === "lead-clip") {
+        clipCom = !clipCom;
+        if (clipCom) activeLead = blackPort === null ? "black" : "red";
+        sfx.probeTouch?.();
+        renderJbox();
       } else if (act === "lead-red") {
         activeLead = "red";
         sfx.probeTouch?.();
@@ -48758,6 +49479,8 @@ header:has(+ #msg + .yard){padding:0 12px}
         renderJbox();
       } else if (act === "lead-clear") {
         redPort = blackPort = null;
+        clipCom = false;
+        holdValue = null;
         activeLead = "red";
         liveOhmsWarnActive = false;
         sfx.probeTouch?.();
